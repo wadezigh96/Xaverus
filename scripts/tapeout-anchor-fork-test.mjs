@@ -106,7 +106,7 @@ async function sendFromImpersonated(call) {
 async function makeThrowawayProof(now, account = privateKeyToAccount(generatePrivateKey())) {
   const store = createMemoryProofStore();
   const xUserId = "4242424242";
-  store.recordBinding({
+  await store.recordBinding({
     wallet: account.address,
     xUserId,
     xHandleHash: hashHandle("fork-test-ghost"),

@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     if (!wallet) {
       return NextResponse.json({ok: false, error: "Missing wallet address."}, {status: 400});
     }
-    const {authorizeUrl} = beginXOAuth({wallet, config: getXOAuthConfig()});
+    const {authorizeUrl} = await beginXOAuth({wallet, config: getXOAuthConfig()});
     return NextResponse.redirect(authorizeUrl);
   } catch (error) {
     if (error instanceof XOAuthConfigError) {

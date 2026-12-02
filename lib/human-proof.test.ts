@@ -101,7 +101,7 @@ test("claim without an X Binding is refused", async () => {
 test("valid claim issues a proof that holds hashes, never the raw UID", async () => {
   const store = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   const m = message({wallet: account.address});
   const signature = await account.signMessage({message: m});
   const proof = await store.issueProof({
@@ -118,15 +118,15 @@ test("valid claim issues a proof that holds hashes, never the raw UID", async ()
   assert.equal(proof.expiresAt, EXPIRY);
   assert.ok(!JSON.stringify(proof).includes("987654321"));
   assert.equal(isProofValid(proof), true);
-  assert.equal(store.hasProof(account.address), true);
-  assert.equal(store.getProof(account.address)?.xUserId, X_USER_ID);
-  assert.equal(store.getProofByX(X_USER_ID)?.wallet, account.address);
+  assert.equal(await store.hasProof(account.address), true);
+  assert.equal((await store.getProof(account.address))?.xUserId, X_USER_ID);
+  assert.equal((await store.getProofByX(X_USER_ID))?.wallet, account.address);
 });
 
 test("proof hash is the keccak of the signed message, deterministic per proof", async () => {
   const store = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   const m = message({wallet: account.address});
   const signature = await account.signMessage({message: m});
   const proof = await store.issueProof({
@@ -144,7 +144,7 @@ test("proof hash is the keccak of the signed message, deterministic per proof", 
 test("expired binding message is refused", async () => {
   const store = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   const past = Math.floor(Date.now() / 1000) - 60;
   const m = message({wallet: account.address, expiresAt: past});
   const signature = await account.signMessage({message: m});
@@ -164,7 +164,7 @@ test("claim with a bad signature is refused", async () => {
   const store = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
   const stranger = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   const m = message({wallet: account.address});
   const signature = await stranger.signMessage({message: m});
   await assert.rejects(
@@ -179,47 +179,47 @@ test("claim with a bad signature is refused", async () => {
   );
 });
 
-test("getBinding returns the recorded binding, undefined otherwise", () => {
+test("getBinding returns the recorded binding, undefined otherwise", async () => {
   const store = createMemoryProofStore();
-  assert.equal(store.getBinding(WALLET), undefined);
-  store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
-  assert.equal(store.getBinding(WALLET)?.xUserId, X_USER_ID);
-  assert.equal(store.getBinding(WALLET)?.xHandleHash, hashHandle("alice"));
-  assert.equal(store.getBinding(OTHER_WALLET), undefined);
+  assert.equal(await store.getBinding(WALLET), undefined);
+  await store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  assert.equal((await store.getBinding(WALLET))?.xUserId, X_USER_ID);
+  assert.equal((await store.getBinding(WALLET))?.xHandleHash, hashHandle("alice"));
+  assert.equal(await store.getBinding(OTHER_WALLET), undefined);
 });
 
-test("one X account binds to at most one wallet", () => {
+test("one X account binds to at most one wallet", async () => {
   const store = createMemoryProofStore();
-  store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
-  assert.throws(
-    () => store.recordBinding({wallet: OTHER_WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")}),
+  await store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await assert.rejects(
+    store.recordBinding({wallet: OTHER_WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")}),
     /already bound/i
   );
 });
 
-test("one wallet holds at most one X Binding", () => {
+test("one wallet holds at most one X Binding", async () => {
   const store = createMemoryProofStore();
-  store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
-  assert.throws(
-    () => store.recordBinding({wallet: WALLET, xUserId: "999", xHandleHash: hashHandle("bob")}),
+  await store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await assert.rejects(
+    store.recordBinding({wallet: WALLET, xUserId: "999", xHandleHash: hashHandle("bob")}),
     /already bound/i
   );
 });
 
-test("re-recording the same wallet and X account is a no-op success", () => {
+test("re-recording the same wallet and X account is a no-op success", async () => {
   const store = createMemoryProofStore();
-  const first = store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  const first = await store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   // Pressing Connect X again after a confusing redirect must not fail:
   // the same pair re-records to the same binding, with the original time.
-  const second = store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  const second = await store.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   assert.deepEqual(second, first);
-  assert.equal(store.getBinding(WALLET)?.boundAt, first.boundAt);
+  assert.equal((await store.getBinding(WALLET))?.boundAt, first.boundAt);
 });
 
 test("one wallet holds at most one proof", async () => {
   const store = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   const m = message({wallet: account.address});
   const signature = await account.signMessage({message: m});
   const args = {
@@ -267,15 +267,15 @@ test("store refusals carry machine-readable codes, not just messages", async () 
     codeIs("NO_BINDING")
   );
 
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
 
   // Duplicate bindings, both directions.
-  assert.throws(
-    () => store.recordBinding({wallet: account.address, xUserId: "999", xHandleHash: hashHandle("bob")}),
+  await assert.rejects(
+    store.recordBinding({wallet: account.address, xUserId: "999", xHandleHash: hashHandle("bob")}),
     codeIs("WALLET_ALREADY_BOUND")
   );
-  assert.throws(
-    () => store.recordBinding({wallet: OTHER_WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")}),
+  await assert.rejects(
+    store.recordBinding({wallet: OTHER_WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")}),
     codeIs("X_ALREADY_BOUND")
   );
 
@@ -330,7 +330,7 @@ test("store refusals carry machine-readable codes, not just messages", async () 
 test("createProofStore seeds from initial bindings and proofs", async () => {
   const first = createMemoryProofStore();
   const account = privateKeyToAccount(generatePrivateKey());
-  const binding = first.recordBinding({
+  const binding = await first.recordBinding({
     wallet: account.address,
     xUserId: X_USER_ID,
     xHandleHash: hashHandle("alice"),
@@ -346,10 +346,10 @@ test("createProofStore seeds from initial bindings and proofs", async () => {
   });
 
   const second = createProofStore({initialBindings: [binding], initialProofs: [proof]});
-  assert.deepEqual(second.getBinding(account.address), binding);
-  assert.deepEqual(second.getProof(account.address), proof);
-  assert.equal(second.getProofByX(X_USER_ID)?.wallet, account.address);
-  assert.equal(second.hasProof(account.address), true);
+  assert.deepEqual(await second.getBinding(account.address), binding);
+  assert.deepEqual(await second.getProof(account.address), proof);
+  assert.equal((await second.getProofByX(X_USER_ID))?.wallet, account.address);
+  assert.equal(await second.hasProof(account.address), true);
   await assert.rejects(
     second.issueProof({
       wallet: account.address,
@@ -375,7 +375,7 @@ test("a persistence hook runs before commit and can veto it", async () => {
     },
   });
   const account = privateKeyToAccount(generatePrivateKey());
-  store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
+  await store.recordBinding({wallet: account.address, xUserId: X_USER_ID, xHandleHash: hashHandle("alice")});
   assert.deepEqual(seen, [`binding:${account.address}`]);
 
   const m = message({wallet: account.address});
@@ -391,6 +391,6 @@ test("a persistence hook runs before commit and can veto it", async () => {
     /disk full/
   );
   // The vetoed proof was never committed.
-  assert.equal(store.hasProof(account.address), false);
-  assert.equal(store.getProof(account.address), undefined);
+  assert.equal(await store.hasProof(account.address), false);
+  assert.equal(await store.getProof(account.address), undefined);
 });

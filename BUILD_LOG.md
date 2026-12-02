@@ -386,6 +386,133 @@ SIGKILL fallback and signal handlers for interrupted runs. Verified:
 two consecutive `npm run test:routes` runs, 31/31 checks each, no
 listener and no `next-server` process left on port 3123 afterwards.
 
+### 10. Vercel KV cloud memory for human-proof minting (19 Nov 2026)
+
+Bindings, proofs, and in-flight X OAuth state no longer live only in
+server memory. On Vercel serverless, that memory belonged to one
+function instance: a redeploy wiped every recorded binding and proof,
+and an OAuth flow whose authorize and callback landed on different
+instances failed with "OAuth state is unknown or expired". Both failure
+modes were proven live on 19 Nov 2026. The file-backed store did not
+help either — the serverless filesystem is ephemeral and per instance.
+
+Both store interfaces are now asynchronous (KV is an HTTP service and
+has no synchronous client), and a KV backend (Upstash Redis, via
+`@vercel/kv` 3.0.0) sits behind each interface. Store selection follows
+the environment, in this precedence: KV when `KV_REST_API_URL` and
+`KV_REST_API_TOKEN` are both set; else the file-backed store when
+`XAVERUS_PROOF_STORE_PATH` is set (proof store only); else in-memory.
+Local development and tests keep working with no KV at all.
+
+- Keys are namespaced per record kind and indexed both ways:
+  `xaverus:binding:wallet:<address>`, `xaverus:binding:x:<xUserId>`,
+  `xaverus:proof:<address>`, `xaverus:proof:x:<xUserId>`,
+  `xaverus:oauth:<state>`.
+- Uniqueness under concurrency is guarded by set-if-not-exists writes
+  (wallet-side key claimed first, X-side key second, a lost race rolls
+  back the first), so no partial binding survives.
+- OAuth state entries expire after 10 minutes and are single-use, as
+  before; proofs carry no KV expiry. Values read back from KV are
+  validated with the same rules the file store applies; a corrupt value
+  fails loudly with the key named.
+- Exactly what the memory store held is stored in KV — wallet, X user
+  id, handle hash, UID hash, signature, expiry, plus the OAuth state
+  and its short-lived PKCE verifier. No secret is stored, no new field
+  is introduced, no binding or proof rule changed, and no route
+  contract changed. The idempotent re-binding rule is preserved.
+- New files: `lib/human-proof-kv-store.ts`,
+  `lib/human-proof-kv-store.test.ts`, `lib/x-oauth-kv-store.ts`,
+  `lib/x-oauth-kv-store.test.ts`; selection in
+  `lib/human-proof-store.ts` and `lib/x-oauth.ts`. Spec and tickets in
+  `.scratch/kv-cloud-memory/`.
+- Setup guide (Indonesian): `docs/KV_SETUP_GUIDE.md`. Storage design:
+  `docs/HUMAN_PROOF_MINTING.md` ("Storage: where bindings and proofs
+  live").
+
+**One-time reset, by design:** the old in-memory binding cannot be
+carried over (it lives only in the old deployment's memory). After the
+KV deployment, the user presses Connect X once more; from then on the
+binding survives redeploys.
+
+**Vercel KV sunset (found while writing the guide, 19 Nov 2026):**
+first-party Vercel KV was sunset in December 2024; new stores are
+created as Upstash Redis through the Vercel Marketplace (dashboard
+Storage tab → add Upstash/Redis, then connect to the project). The
+integration still injects `KV_REST_API_URL` and `KV_REST_API_TOKEN`,
+the pair the code reads — verified against current third-party guides
+(19 Nov 2026), with a troubleshooting row in the guide for the variant
+where only `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
+appear. Any guide saying "Storage → Create Database → KV" is out of
+date.
+
+Relevant commits:
+- refactor(mint): async store seams (ticket 01)
+- chore(mint): install @vercel/kv client (ticket 01)
+- feat(mint): KV-backed OAuth state store (ticket 03)
+- feat(mint): KV-backed proof store (ticket 02)
+- docs(mint): KV setup guide + storage docs (ticket 04)
+
+### 11. Code-review fix round, KV cloud memory (19 Nov 2026)
+
+The review of section 10 found one real bug and three smaller findings,
+fixed test-first where behaviour changed:
+
+- **Crash window between the two set-if-not-exists writes (fixed).**
+  The wallet-side key was claimed first, so a crash between the two
+  writes left a wallet-only binding that blocked nothing: a later claim
+  for the same X account with a different wallet would pass the X-side
+  pre-check and succeed, breaking "one X account binds to at most one
+  wallet". Claims are now X-side first in both `recordBinding` and
+  `issueProof`, behind one shared helper (`claimBothIndexes`): a crash
+  leaves at most an X-only record, which still blocks other wallets,
+  and a retry by the same wallet repairs the missing wallet-side key
+  and returns the existing record instead of creating a second one.
+  For proofs the same repair-and-return semantics apply: refusing
+  `ALREADY_HAS_PROOF` while `getProof` finds nothing would leave the
+  wallet unable to read its proof or issue a new one. A lost race on
+  the wallet-side claim still rolls back the X key, and an X key that
+  vanishes between a lost claim and the read (a concurrent rollback)
+  is retried, not treated as a conflict. Note: the ordering paragraph
+  in `.scratch/kv-cloud-memory/SPEC.md` still says wallet-first and is
+  superseded by this fix.
+- **Shared KV config reader.** The URL-plus-token check was duplicated
+  in three places; it now lives in `lib/kv-config.ts` (`KvConfig` plus
+  `readKvConfig`), used by the proof store, the KV proof factory, and
+  the OAuth selector, each keeping its own unconfigured behaviour.
+- **Shared claim helper and reader.** The two-key write and the
+  validated read are each written once now; `key()` is exported from
+  `lib/human-proof.ts` and reused for the KV key builders.
+- `oauthStateKey` is no longer exported (no consumer outside its
+  module). "Cloud Memory" is defined in `GLOSSARY.md`.
+
+Verification after the fix round: **231/231 unit tests** (220 before +
+7 new crash/race tests + 4 config-reader tests), `tsc` clean, production
+build passes, **35/35 mint route checks** over HTTP against the
+production build.
+
+Relevant commits:
+- refactor(mint): share the KV config reader
+- fix(mint): close the KV claim crash window
+- refactor(mint): un-export the OAuth state key helper
+- docs(mint): define Cloud Memory in the glossary; KV fix-round build log
+
+## Verified evidence, KV cloud memory (19 Nov 2026)
+
+Full regression rerun on branch `build-x/human-proof-mint` after the
+KV backends (tickets 01–03) and the docs (ticket 04):
+
+| Check | Result |
+|---|---|
+| TypeScript tests (`node --test lib/*.test.ts`) | **220 passed, 0 failed** (186 before the KV work + 34 new: async store seams, KV proof store, KV OAuth state store) |
+| Type check (`npx tsc --noEmit`) | Clean |
+| Production build (`npm run build`) | Passes |
+| Mint route tests (`npm run test:routes`) | **35/35 checks passed** over HTTP against the production build (unchanged: the routes run against the memory fallback, covering the async migration end to end) |
+| No test talks to live KV | Tests run against a stubbed KV client; no KV environment variables needed |
+
+Still pending (human step, see "Still pending" below): create the KV
+store in the Vercel dashboard and link it to the xaverus project, then
+press Connect X once after the redeploy.
+
 ## Verified evidence (19 Nov 2026)
 
 Run locally on branch `build-x/human-proof-mint`:
@@ -528,6 +655,12 @@ the route):
 
 ## Still pending (human steps)
 
+- Create the KV store in the Vercel dashboard and link it to the
+  xaverus project (Upstash Redis via the Vercel Marketplace — see
+  `docs/KV_SETUP_GUIDE.md`), redeploy, then press Connect X once more
+  on the live site: the old in-memory binding cannot be carried over.
+  Code is done and tested (220/220 unit tests, 35/35 route checks);
+  only this dashboard step remains.
 - Demo video (≤ 3 minutes): not recorded yet.
 - Submission form: not filled in yet (draft in
   `docs/BUILD-X-SUBMISSION.md`).

@@ -1,108 +1,111 @@
-# Panduan: Memakai OKX Wallet di Halaman Mint Xaverus
+# Guide: Using OKX Wallet on the Xaverus Mint Page
 
-Panduan ini untuk menghubungkan OKX Wallet ke halaman mint Xaverus lewat
-jalur native: satu tombol berbicara langsung ke ekstensi OKX Wallet di
-browsermu, tanpa perantara. Jalur ini berdampingan dengan login Privy —
-kamu bebas memakai salah satu; keduanya mengisi alamat dompet yang sama
-di halaman mint.
+This guide is for connecting OKX Wallet to the Xaverus mint page via
+the native path: one button talks directly to the OKX Wallet
+extension in your browser, with no intermediary. This path sits
+alongside Privy login — you are free to use either one; both fill in
+the same wallet address on the mint page.
 
-Yang kamu butuhkan: browser desktop (Chrome atau yang sejenis) dan
-ekstensi OKX Wallet. Kalau kamu memakai HP tanpa ekstensi, lihat bagian
-[Di HP tanpa ekstensi](#di-hp-tanpa-ekstensi) di bawah.
+What you need: a desktop browser (Chrome or similar) and the OKX
+Wallet extension. If you are using a phone without extensions, see
+the [On a phone without extensions](#on-a-phone-without-extensions)
+section below.
 
-## Langkah 1: Pasang ekstensi OKX Wallet
+## Step 1: Install the OKX Wallet extension
 
-1. Buka halaman resmi OKX Wallet: https://web3.okx.com
-   (atau langsung ke Chrome Web Store:
+1. Open the official OKX Wallet page: https://web3.okx.com
+   (or go straight to the Chrome Web Store:
    https://chrome.google.com/webstore/detail/okx-wallet/mcohilncbfahbmgdjkbpemcciiolgcge).
-2. Pasang ekstensinya, lalu buat dompet baru atau impor dompet yang
-   sudah kamu punya, mengikuti petunjuk di ekstensi.
-3. Pastikan ekstensi aktif dan tidak terkunci.
+2. Install the extension, then create a new wallet or import a wallet
+   you already have, following the instructions in the extension.
+3. Make sure the extension is active and not locked.
 
-> Unduh OKX Wallet hanya dari situs resmi OKX. Jangan memasang ekstensi
-> dari tautan yang dikirim orang tak dikenal.
+> Download OKX Wallet only from the official OKX site. Do not install
+> extensions from links sent by strangers.
 
-## Langkah 2: Buka halaman mint dan konek
+## Step 2: Open the mint page and connect
 
-1. Buka halaman mint: `https://xaverus.vercel.app/mint`
-   (atau `http://localhost:3000/mint` untuk lokal).
-2. Di langkah pertama, tekan **Connect OKX Wallet**.
+1. Open the mint page: `https://xaverus.vercel.app/mint`
+   (or `http://localhost:3000/mint` for local).
+2. In the first step, press **Connect OKX Wallet**.
 
-## Apa yang terjadi di tiap langkah
+## What happens at each step
 
-1. **Permintaan konek.** Ekstensi OKX Wallet menampilkan popup yang
-   meminta izin untuk terhubung ke Xaverus. Tekan setujui. Kalau kamu
-   menolak, halaman menampilkan pesan sopan dan tombol yang sama bisa
-   ditekan lagi kapan pun — penolakan bukan error, dan tidak ada popup
-   kedua yang muncul sendiri.
-2. **Pindah ke X Layer.** Setelah terhubung, aplikasi memindahkan
-   dompetmu ke jaringan X Layer (chain 196), karena minting hanya
-   berjalan di X Layer. Kalau X Layer belum ada di dompetmu, aplikasi
-   memintamu menambahkannya dulu (nama jaringan, RPC, dan explorer
-   diisi otomatis dari definisi X Layer yang dipakai aplikasi), lalu
-   pindah ke jaringan itu. Setelah pindah, aplikasi memeriksa ulang
-   bahwa dompetmu benar-benar di X Layer.
-3. **Alamat terisi otomatis.** Alamat dompetmu muncul di kolom alamat
-   halaman mint — tidak perlu mengetiknya sendiri, jadi tidak mungkin
-   salah ketik.
-4. **Tanda tangan klaim UID (langkah 3).** Saat kamu menandatangani
-   klaim OKX UID, popup OKX Wallet muncul untuk meminta persetujuanmu.
-   Tanda tangan ini hanya membuktikan kamu pemilik dompet; ia tidak
-   memindahkan dana apa pun.
-5. **Transaksi mint (langkah 4).** Saat kamu mint, popup OKX Wallet
-   muncul dengan detail transaksi (memanggil factory mint). Kamu
-   memeriksa dan menyetujuinya, lalu dompet mengirim transaksi ke
-   X Layer.
-6. **Ganti akun atau jaringan.** Kalau kamu mengganti akun atau jaringan
-   di ekstensi OKX Wallet, halaman mint memperbarui tampilannya
-   sendiri tanpa perlu me-refresh halaman. Kalau kamu pindah dari
-   X Layer, halaman menampilkan tombol **Switch to X Layer** untuk
-   kembali.
+1. **Connect request.** The OKX Wallet extension shows a popup
+   asking for permission to connect to Xaverus. Press approve. If
+   you reject it, the page shows a polite message and the same button
+   can be pressed again at any time — a rejection is not an error,
+   and no second popup appears on its own.
+2. **Switch to X Layer.** After connecting, the app moves your
+   wallet to the X Layer network (chain 196), because minting only
+   runs on X Layer. If X Layer is not in your wallet yet, the app
+   asks you to add it first (the network name, RPC, and explorer
+   are filled in automatically from the X Layer definition the app
+   uses), then switches to that network. After switching, the app
+   re-checks that your wallet is really on X Layer.
+3. **Address filled in automatically.** Your wallet address appears
+   in the mint page's address field — no need to type it yourself,
+   so a typo is impossible.
+4. **UID claim signature (step 3).** When you sign the OKX UID
+   claim, the OKX Wallet popup appears to ask for your approval.
+   This signature only proves you own the wallet; it does not move
+   any funds.
+5. **Mint transaction (step 4).** When you mint, the OKX Wallet
+   popup appears with the transaction details (calling the mint
+   factory). You check and approve it, then the wallet sends the
+   transaction to X Layer.
+6. **Change account or network.** If you change account or network
+   in the OKX Wallet extension, the mint page updates its display on
+   its own without needing a page refresh. If you move away from
+   X Layer, the page shows a **Switch to X Layer** button to go
+   back.
 
-## Di HP tanpa ekstensi
+## On a phone without extensions
 
-Ekstensi browser tidak ada di HP, jadi tombol **Connect OKX Wallet**
-tidak bisa bekerja di sana. Halaman mint menampilkan tautan ke halaman
-unduhan resmi OKX Wallet (https://web3.okx.com) supaya kamu bisa
-memasang aplikasi OKX Wallet. Untuk minting dari HP, cara termudah saat
-ini adalah login lewat Privy dengan email (lihat
-[docs/PRIVY_SETUP_GUIDE.md](PRIVY_SETUP_GUIDE.md)): dompet dibuat
-otomatis, tanpa perlu menginstal apa pun.
+Browser extensions do not exist on phones, so the **Connect OKX
+Wallet** button cannot work there. The mint page shows a link to the
+official OKX Wallet download page (https://web3.okx.com) so you can
+install the OKX Wallet app. For minting from a phone, the easiest way
+right now is to log in via Privy with email (see
+[docs/PRIVY_SETUP_GUIDE.md](PRIVY_SETUP_GUIDE.md)): a wallet is
+created automatically, with nothing to install.
 
-Xaverus sengaja tidak memakai deep link `okx://` untuk membuka aplikasi
-OKX Wallet: tidak ada sumber resmi OKX yang memverifikasi skema itu
-untuk dipakai aplikasi pihak ketiga.
+Xaverus deliberately does not use the `okx://` deep link to open the
+OKX Wallet app: there is no official OKX source verifying that scheme
+for use by third-party apps.
 
-## Batas yang jujur: tanda tangan masih menunggu verifikasi live
+## Honest limit: the signature still awaits live verification
 
-Tanda tangan pesan di jalur ini memakai `personal_sign`, metode standar
-EIP-1193. OKX menamai `personal_sign` di dokumentasi resmi SDK App
-Wallet-nya, tetapi dokumentasi resmi ekstensi browsernya tidak menamai
-metode itu — jadi tanda tangan live lewat ekstensi OKX Wallet **belum
-terverifikasi** dan masih menjadi langkah terbuka (lihat TODO di
-[docs/BUILD-X-SUBMISSION.md](BUILD-X-SUBMISSION.md)). Konek, pindah
-jaringan, dan kirim transaksi memakai metode yang didokumentasikan
-resmi untuk ekstensi. Tidak ada bagian dari panduan ini yang mengklaim
-tanda tangan live sudah dicoba.
+Message signing on this path uses `personal_sign`, the standard
+EIP-1193 method. OKX names `personal_sign` in the official
+documentation of its App Wallet SDK, but the official documentation
+of its browser extension does not name that method — so live signing
+via the OKX Wallet extension is **not yet verified** and remains an
+open step (see the TODO in
+[docs/BUILD-X-SUBMISSION.md](BUILD-X-SUBMISSION.md)). Connecting,
+switching networks, and sending transactions use methods officially
+documented for the extension. No part of this guide claims live
+signing has been tried.
 
-## Kalau ada masalah
+## If something goes wrong
 
-| Gejala | Kemungkinan penyebab dan yang dilakukan |
+| Symptom | Likely cause and what to do |
 | --- | --- |
-| Halaman bilang OKX Wallet tidak terpasang, padahal sudah | Ekstensi belum aktif atau halaman dibuka sebelum ekstensi selesai dimuat. Aktifkan ekstensi, lalu refresh halaman mint. |
-| Popup persetujuan tidak muncul | Mungkin ada permintaan lama yang masih menunggu di ekstensi — buka ikon OKX Wallet dan selesaikan atau tolak permintaan yang tertunda itu, lalu coba lagi. |
-| Kamu menolak permintaan, lalu tombol tidak bisa ditekan | Tombol dinonaktifkan selama permintaan berjalan. Tunggu sampai permintaan selesai, lalu tekan lagi. |
-| Halaman bilang dompet tidak di X Layer setelah konek | Tekan tombol **Switch to X Layer** dan setujui perpindahan di ekstensi. Kalau dompetmu menolak menambah jaringan, tambahkan X Layer secara manual di ekstensi (chain 196, RPC `https://rpc.xlayer.tech`), lalu tekan tombol itu lagi. |
-| Halaman bilang OKX Wallet melaporkan dua jaringan berbeda | Dompet melaporkan jaringan yang berbeda lewat dua cara baca. Pindah jaringan di ekstensi ke X Layer secara manual, refresh halaman, lalu coba lagi. |
-| MetaMask juga terpasang dan halaman bertingkah aneh | OKX Wallet dan MetaMask sama-sama mengisi `window.ethereum`, jadi keduanya bisa saling menutupi. Jalur native Xaverus memakai `window.okxwallet` sendiri dan tidak bergantung pada `window.ethereum`; kalau masalah berlanjut, nonaktifkan sementara salah satu ekstensi. |
+| The page says OKX Wallet is not installed, even though it is | The extension is not active yet, or the page was opened before the extension finished loading. Activate the extension, then refresh the mint page. |
+| The approval popup does not appear | There may be an old request still pending in the extension — open the OKX Wallet icon and complete or reject the pending request, then try again. |
+| You rejected the request, then the button cannot be pressed | The button is disabled while a request is running. Wait until the request finishes, then press it again. |
+| The page says the wallet is not on X Layer after connecting | Press the **Switch to X Layer** button and approve the switch in the extension. If your wallet refuses to add the network, add X Layer manually in the extension (chain 196, RPC `https://rpc.xlayer.tech`), then press that button again. |
+| The page says OKX Wallet reports two different networks | The wallet reports different networks via two read methods. Switch networks in the extension to X Layer manually, refresh the page, then try again. |
+| MetaMask is also installed and the page behaves strangely | OKX Wallet and MetaMask both fill `window.ethereum`, so they can cover each other up. Xaverus's native path uses its own `window.okxwallet` and does not depend on `window.ethereum`; if the problem persists, temporarily disable one of the extensions. |
 
-## Catatan keamanan
+## Security notes
 
-- Xaverus tidak pernah meminta kata sandi dompetmu, seed phrase, atau
-  kunci privat. Semua persetujuan terjadi di popup ekstensi OKX Wallet
-  sendiri.
-- Tanda tangan klaim UID tidak memindahkan dana. Transaksi mint hanya
-  memanggil factory mint dan membutuhkan gas OKB — periksa selalu
-  detail transaksi di popup sebelum menyetujui.
-- OKX Wallet hanya mengizinkan konek setelah kamu menekan tombol dan
-  menyetujui popup. Situs tidak bisa terhubung sendiri tanpa izinmu.
+- Xaverus never asks for your wallet password, seed phrase, or
+  private key. All approvals happen in the OKX Wallet extension's
+  own popup.
+- The UID claim signature does not move funds. The mint transaction
+  only calls the mint factory and needs OKB gas — always check the
+  transaction details in the popup before approving.
+- OKX Wallet only allows connecting after you press the button and
+  approve the popup. The site cannot connect on its own without your
+  permission.

@@ -17,7 +17,7 @@ export async function POST(request:Request){
     if(!isAddress(wallet))
       return NextResponse.json({ok:false,error:"A valid EVM wallet address is required.",claim:UID_CLAIM_NOTE},{status:400});
 
-    const proof=getHumanProofStore().getProof(wallet);
+    const proof=await getHumanProofStore().getProof(wallet);
     if(!proof||!isProofValid(proof))
       return NextResponse.json({
         ok:false,
