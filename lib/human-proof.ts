@@ -30,8 +30,8 @@ export type HumanProof = {
 };
 
 export type ProofStore = {
-  recordBinding(args: {wallet: string; xUserId: string; xHandleHash: string}): XBinding;
-  getBinding(wallet: string): XBinding | undefined;
+  recordBinding(args: {wallet: string; xUserId: string; xHandleHash: string}): Promise<XBinding>;
+  getBinding(wallet: string): Promise<XBinding | undefined>;
   issueProof(args: {
     wallet: string;
     xUserId: string;
@@ -40,9 +40,9 @@ export type ProofStore = {
     expiresAt: number;
     now?: number;
   }): Promise<HumanProof>;
-  getProof(wallet: string): HumanProof | undefined;
-  getProofByX(xUserId: string): HumanProof | undefined;
-  hasProof(wallet: string): boolean;
+  getProof(wallet: string): Promise<HumanProof | undefined>;
+  getProofByX(xUserId: string): Promise<HumanProof | undefined>;
+  hasProof(wallet: string): Promise<boolean>;
 };
 
 function sha256Hex(value: string): string {
@@ -165,7 +165,8 @@ export function isProofValid(proof: HumanProof): boolean {
   );
 }
 
-function key(wallet: string): string {
+/** Canonical key for a wallet: the checksummed address, lowercased. Shared by the KV store's key builders. */
+export function key(wallet: string): string {
   return getAddress(wallet).toLowerCase();
 }
 
@@ -210,11 +211,11 @@ export function createProofStore(options: CreateProofStoreOptions = {}): ProofSt
   const persistence = options.persistence;
 
   return {
-    getBinding(wallet) {
+    async getBinding(wallet) {
       return bindingsByWallet.get(key(wallet));
     },
 
-    recordBinding(args) {
+    async recordBinding(args) {
       const wallet = getAddress(args.wallet);
       if (!args.xUserId.trim()) throw new Error("X user id must not be empty.");
       if (!isHex64(args.xHandleHash)) {
@@ -286,18 +287,18 @@ export function createProofStore(options: CreateProofStoreOptions = {}): ProofSt
       return proof;
     },
 
-    getProof(wallet) {
+    async getProof(wallet) {
       return proofsByWallet.get(key(wallet));
     },
 
-    getProofByX(xUserId) {
+    async getProofByX(xUserId) {
       for (const proof of proofsByWallet.values()) {
         if (proof.xUserId === xUserId) return proof;
       }
       return undefined;
     },
 
-    hasProof(wallet) {
+    async hasProof(wallet) {
       return proofsByWallet.has(key(wallet));
     },
   };

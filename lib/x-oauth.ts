@@ -1,7 +1,10 @@
 import {createHash, randomBytes} from "node:crypto";
+import {createClient} from "@vercel/kv";
 import {getAddress, type Address} from "viem";
 import {hashHandle, type ProofStore, type XBinding} from "./human-proof.ts";
 import {getHumanProofStore} from "./human-proof-store.ts";
+import {readKvConfig} from "./kv-config.ts";
+import {createKvOAuthStateStore, type OAuthStateKvClient} from "./x-oauth-kv-store.ts";
 
 /**
  * X OAuth 2.0 with PKCE (S256), server-side only. Used to establish the
@@ -98,9 +101,9 @@ export type OAuthStateEntry = {
 };
 
 export type OAuthStateStore = {
-  save(state: string, entry: OAuthStateEntry): void;
+  save(state: string, entry: OAuthStateEntry): Promise<void>;
   /** Single-use: returns the entry and deletes it, or undefined when unknown or expired. */
-  consume(state: string): OAuthStateEntry | undefined;
+  consume(state: string): Promise<OAuthStateEntry | undefined>;
 };
 
 /**
@@ -110,10 +113,10 @@ export type OAuthStateStore = {
 export function createOAuthStateStore(now: () => number = Date.now): OAuthStateStore {
   const entries = new Map<string, OAuthStateEntry>();
   return {
-    save(state, entry) {
+    async save(state, entry) {
       entries.set(state, entry);
     },
-    consume(state) {
+    async consume(state) {
       const entry = entries.get(state);
       entries.delete(state);
       if (!entry) return undefined;
@@ -123,11 +126,44 @@ export function createOAuthStateStore(now: () => number = Date.now): OAuthStateS
   };
 }
 
-/** The one module-level state store shared by the authorize and callback routes. */
-const oauthStateStore = createOAuthStateStore();
+/**
+ * Build a KV-backed OAuth state store from the environment, or undefined
+ * when KV is not configured. KV is configured when KV_REST_API_URL and
+ * KV_REST_API_TOKEN are both present (the pair Vercel injects when a KV
+ * store is linked to the project). `buildClient` is injectable so tests
+ * can prove the wiring against a stub client without a live KV.
+ */
+export function createKvOAuthStateStoreFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  buildClient: (config: {url: string; token: string}) => OAuthStateKvClient = createClient
+): OAuthStateStore | undefined {
+  const config = readKvConfig(env);
+  if (!config) return undefined;
+  return createKvOAuthStateStore(buildClient(config), {ttlMs: OAUTH_STATE_TTL_MS});
+}
+
+/**
+ * The one module-level state store shared by the authorize and callback routes.
+ *
+ * Selection precedence: the KV-backed store when KV_REST_API_URL and
+ * KV_REST_API_TOKEN are both present, else the in-memory store. KV keeps
+ * in-flight OAuth state shared across serverless instances and alive
+ * across redeploys; memory keeps local development and tests working
+ * with no KV at all. The choice is made once, when the singleton is
+ * first created.
+ */
+let oauthStateStore: OAuthStateStore | undefined;
 
 export function getOAuthStateStore(): OAuthStateStore {
+  if (!oauthStateStore) {
+    oauthStateStore = createKvOAuthStateStoreFromEnv() ?? createOAuthStateStore();
+  }
   return oauthStateStore;
+}
+
+/** Test-only: drop the singleton so the next call selects again. */
+export function resetOAuthStateStore(): void {
+  oauthStateStore = undefined;
 }
 
 /**
@@ -135,17 +171,17 @@ export function getOAuthStateStore(): OAuthStateStore {
  * value and a PKCE pair, remember them for the callback, and return the
  * X authorization URL to redirect the user to.
  */
-export function beginXOAuth(args: {
+export async function beginXOAuth(args: {
   wallet: string;
   config: XOAuthConfig;
   store?: OAuthStateStore;
   now?: () => number;
-}): {authorizeUrl: string; state: string} {
+}): Promise<{authorizeUrl: string; state: string}> {
   const wallet = getAddress(args.wallet);
   const state = randomBytes(32).toString("base64url");
   const {verifier, challenge} = createPkcePair();
-  const store = args.store ?? oauthStateStore;
-  store.save(state, {wallet, codeVerifier: verifier, createdAt: (args.now ?? Date.now)()});
+  const store = args.store ?? getOAuthStateStore();
+  await store.save(state, {wallet, codeVerifier: verifier, createdAt: (args.now ?? Date.now)()});
   return {
     authorizeUrl: buildAuthorizeUrl({config: args.config, state, codeChallenge: challenge}),
     state,
@@ -272,8 +308,8 @@ export async function completeXOAuth(args: {
   proofStore?: ProofStore;
   fetchImpl?: FetchLike;
 }): Promise<XBinding> {
-  const store = args.store ?? oauthStateStore;
-  const entry = store.consume(args.state);
+  const store = args.store ?? getOAuthStateStore();
+  const entry = await store.consume(args.state);
   if (!entry) {
     throw new Error("OAuth state is unknown or expired. Start the X connection again.");
   }
@@ -285,7 +321,7 @@ export async function completeXOAuth(args: {
   });
   const user = await fetchXUser({accessToken, fetchImpl: args.fetchImpl});
   const proofStore = args.proofStore ?? getHumanProofStore();
-  return proofStore.recordBinding({
+  return await proofStore.recordBinding({
     wallet: entry.wallet,
     xUserId: user.id,
     xHandleHash: hashHandle(user.username),

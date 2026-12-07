@@ -60,6 +60,49 @@ exact binding message the wallet signed. It commits to the wallet, the X
 user id, the UID hash, and the expiry, without revealing the raw UID. This
 is the `bytes32` the proof registry stores.
 
+## Storage: where bindings and proofs live
+
+Bindings, proofs, and in-flight X OAuth state are held behind two store
+interfaces (`lib/human-proof-store.ts`, `lib/x-oauth.ts`), both
+asynchronous. Which backend serves them is decided once per process from
+the environment, in this precedence:
+
+1. **Vercel KV (Upstash Redis)** — when `KV_REST_API_URL` and
+   `KV_REST_API_TOKEN` are both set. Bindings and proofs are shared by
+   every serverless instance and survive redeploys; OAuth state is
+   shared too, so an authorize and a callback landing on different
+   instances still complete. This is the production backend.
+2. **JSON file** — when `XAVERUS_PROOF_STORE_PATH` is set (proof store
+   only; the OAuth state store has no file backend). Bindings and proofs
+   survive a server restart on one machine; the anchoring script keeps
+   using this store directly.
+3. **In-memory** — otherwise. Local development and tests run on this
+   with no setup at all.
+
+KV keys are namespaced per record kind, indexed both ways where the
+interface reads both ways:
+
+| Key | What it holds |
+| --- | --- |
+| `xaverus:binding:wallet:<lowercase-address>` | The X Binding for a wallet |
+| `xaverus:binding:x:<xUserId>` | The same X Binding, by X user id |
+| `xaverus:proof:<lowercase-address>` | The Human Proof for a wallet |
+| `xaverus:proof:x:<xUserId>` | The same Human Proof, by X user id |
+| `xaverus:oauth:<state>` | One in-flight OAuth entry (wallet + PKCE verifier) |
+
+OAuth entries expire after 10 minutes (the same TTL as the memory store)
+and are single-use: consuming one deletes it. Proofs carry no KV expiry
+— proofs do not expire in v1; the message expiry stays inside the stored
+record. Uniqueness under concurrency is guarded by set-if-not-exists
+writes: the wallet-side key is claimed first, then the X-side key, and a
+lost race on the second key rolls back the first, so no partial binding
+survives.
+
+Exactly what the memory store held is what KV holds — wallet, X user id,
+handle hash, UID hash, signature, expiry, plus the OAuth state and its
+PKCE verifier (short-lived, 10-minute TTL). No secret is ever stored in
+KV. Setup guide: [docs/KV_SETUP_GUIDE.md](KV_SETUP_GUIDE.md).
+
 ## The four steps (page `/mint`)
 
 The mint page (`app/mint/page.tsx`) walks the user through four steps:
@@ -327,7 +370,9 @@ See `.env.example` for the full list with comments. The minting variables:
 | `X_CLIENT_SECRET` | X OAuth | **Secret.** Never commit it, never paste it in chat |
 | `X_REDIRECT_URI` | X OAuth | Must match the callback URL registered in the X app exactly. Production: `https://xaverus.vercel.app/api/mint/x/callback`; local: `http://localhost:3000/api/mint/x/callback` |
 | `NEXT_PUBLIC_PRIVY_APP_ID` | Privy login | Public App ID from dashboard.privy.io (see [docs/PRIVY_SETUP_GUIDE.md](PRIVY_SETUP_GUIDE.md)). Optional: when unset, no Privy provider is mounted and the mint page works as before. The Privy App Secret is never needed |
-| `XAVERUS_PROOF_STORE_PATH` | Proof persistence | JSON file path; when set, bindings and proofs survive a server restart; when unset, the store is in-memory only. Required for anchoring (`scripts/anchor-proof.mjs`) |
+| `KV_REST_API_URL` | KV cloud memory | REST URL of the Upstash Redis store, injected automatically by Vercel when the store is linked to the project (see [docs/KV_SETUP_GUIDE.md](KV_SETUP_GUIDE.md)). Both KV variables must be set for the KV backend to be selected |
+| `KV_REST_API_TOKEN` | KV cloud memory | **Secret.** REST token for the store, injected automatically by Vercel. Never commit it, never paste it in chat |
+| `XAVERUS_PROOF_STORE_PATH` | Proof persistence | JSON file path; when set (and KV is not configured), bindings and proofs survive a server restart; when unset and KV is not configured, the store is in-memory only. Required for anchoring (`scripts/anchor-proof.mjs`) |
 | `XAVERUS_PASSPORT_FACTORY` | Minting | Deployed factory address; without it `/api/mint/passport` answers `allowed: true` with `transaction: null` |
 | `XAVERUS_TAPEOUT_PROCESSOR` | Policy circuit | Processor contract address (see `docs/TAPEOUT_INTEGRATION.md`) |
 | `XAVERUS_TAPEOUT_CIRCUIT_ID` | Policy circuit | Numeric circuit id on that processor |
@@ -351,7 +396,7 @@ These rules bind every surface — UI, API, docs, and submission:
 ## Tests
 
 ```bash
-node --test lib/*.test.ts        # 186 tests (19 Nov 2026), incl. the 6 pre-existing safety tests
+node --test lib/*.test.ts        # 220 tests (19 Nov 2026), incl. the 6 pre-existing safety tests
 forge test                        # 12 tests for the registry and factory
 npm run test:routes               # 35 mint route checks over HTTP against the production build
 ```
@@ -365,9 +410,11 @@ Signature tests use freshly generated throwaway keys, never a real key.
 | File | What it is |
 | --- | --- |
 | `lib/human-proof.ts` | Core library: message building, signature recovery, proof validation, binding rules |
-| `lib/human-proof-store.ts` | The one shared proof store singleton (file-backed when `XAVERUS_PROOF_STORE_PATH` is set, else in-memory) |
+| `lib/human-proof-store.ts` | The one shared proof store singleton (KV when `KV_REST_API_URL` + `KV_REST_API_TOKEN` are set, else file-backed when `XAVERUS_PROOF_STORE_PATH` is set, else in-memory) |
+| `lib/human-proof-kv-store.ts` | Vercel KV (Upstash Redis) proof store backend, via `@vercel/kv` |
 | `lib/human-proof-file-store.ts` | JSON file-backed proof store (atomic writes) |
-| `lib/x-oauth.ts` | X OAuth 2.0 with PKCE (S256), server-side only |
+| `lib/x-oauth.ts` | X OAuth 2.0 with PKCE (S256), server-side only; selects the KV OAuth state store when KV is configured, else in-memory |
+| `lib/x-oauth-kv-store.ts` | Vercel KV OAuth state store backend (10-minute TTL, single-use) |
 | `lib/mint-transaction.ts` | Factory `mint()` calldata builder |
 | `lib/mint-tapeout.ts` | TapeOut half of the mint decision |
 | `lib/wallet-adapter.ts` | Shared wallet seam: address, chain id, sign, send, switch to X Layer |
@@ -384,6 +431,7 @@ Signature tests use freshly generated throwaway keys, never a real key.
 | `app/mint/connected-wallet-status.tsx` | Shared connected-state block for both wallet buttons |
 | `app/mint/use-switch-to-x-layer.ts` | Shared "Switch to X Layer" behaviour for both wallet buttons |
 | `docs/PRIVY_SETUP_GUIDE.md` | Privy setup guide |
+| `docs/KV_SETUP_GUIDE.md` | Vercel KV / Upstash Redis setup guide |
 | `docs/OKX_WALLET_GUIDE.md` | OKX Wallet guide |
 | `contracts/XaverusHumanProofRegistry.sol` | Proof registry contract |
 | `contracts/XaverusPassportFactory.sol` | Minting factory contract |

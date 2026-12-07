@@ -21,7 +21,7 @@ const okxUidHash = hashUid("987654321");
 const expiresAt = Math.floor(Date.now() / 1000) + 900;
 
 console.log("Demo wallet (throwaway):", account.address);
-store.recordBinding({
+await store.recordBinding({
   wallet: account.address,
   xUserId,
   xHandleHash: hashHandle("alice"),
@@ -37,7 +37,7 @@ console.log(JSON.stringify(proof, null, 2));
 const tampered = await account.signMessage({message: message + "!"});
 try {
   const store2 = createMemoryProofStore();
-  store2.recordBinding({wallet: account.address, xUserId, xHandleHash: hashHandle("alice")});
+  await store2.recordBinding({wallet: account.address, xUserId, xHandleHash: hashHandle("alice")});
   await store2.issueProof({wallet: account.address, xUserId, okxUidHash, signature: tampered, expiresAt});
   console.log("ERROR: tampered signature was accepted!");
   process.exit(1);

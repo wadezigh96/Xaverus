@@ -1,655 +1,660 @@
-# Riset TapeOut untuk Xaverus (Build X Series)
+# TapeOut Research for Xaverus (Build X Series)
 
-> **Tanggal riset:** 19 November 2026
-> **Status:** Riset dari dokumen dan sumber publik saja. Tidak ada transaksi, deploy, atau
-> pemanggilan kontrak yang dieksekusi selama riset ini — semua klaim di bawah bersumber dari
-> bacaan, bukan dari pengujian langsung oleh kami.
-> **Konteks:** Xaverus ikut lomba OKX X Layer Build X Series ("X Layer TapeOut Accelerate").
-> Syarat lomba: proyek harus memakai TapeOut (sirkuit, kontrak, atau data onchain TapeOut di
-> X Layer, atau berjalan di X Layer DeWEB). Tenggat submit: 7 Desember 2026 pukul 23.59 UTC
-> (= 8 Desember 2026 pukul 06.59 WIB), masih berstatus provisional di halaman resmi.
-
----
-
-## Ringkasan rekomendasi
-
-**TapeOut itu apa, singkatnya:** protokol yang mengubah gerbang logika digital (NAND dan
-LATCH) menjadi aset on-chain. Transistor adalah token ERC-1155, sirkuit adalah NFT ERC-721,
-dan sirkuit bisa dievaluasi siapa saja secara read-only dan gratis lewat pemanggilan
-`eval()` ke kontrak prosesor. Satu sirkuit terikat ke satu "container" (akun ERC-6551) yang
-bisa menyimpan satu situs web utuh di on-chain (inilah yang disebut DeWEB).
-
-**Rekomendasi untuk fitur "human-proof minting" Xaverus:**
-
-1. **Opsi utama (paling realistis): penjangkaran data on-chain + satu sirkuit kebijakan kecil.**
-   - Tape out satu sirkuit NAND kecil (puluhan–ratusan gerbang) yang mengimplementasikan
-     cek kebijakan deterministik sederhana, misalnya: "mint diizinkan jika flag
-     terverifikasi-X = 1 DAN flag klaim-OKX-UID = 1 DAN jumlah mint hari ini < batas".
-     Sirkuit ini dipanggil read-only lewat `eval()` dari frontend/kontrak Xaverus.
-   - Simpan bukti verifikasi (hash handle X, hash UID OKX, tanda tangan dompet, stempel
-     waktu) sebagai file JSON di container sirkuit itu lewat SiteRegistry — ini adalah
-     "data onchain TapeOut" yang bisa diverifikasi siapa saja lewat SHA-256 on-chain.
-     Catatan (19 Nov 2026, perbaikan code-review): format anchor final (v2) TIDAK
-     menyimpan tanda tangan mentah — file publik on-chain hanya berisi hash, dan tanda
-     tangan tetap server-side bersama proof. Lihat docs/TAPEOUT_ANCHORING.md §2.
-   - Kombinasi ini memenuhi syarat lomba ("menggunakan sirkuit, kontrak, atau data onchain
-     TapeOut di X Layer") dengan klaim yang jujur dan bisa dikerjakan dalam ~2 minggu.
-2. **Opsi pendukung (opsional):** publikasikan satu halaman statis penjelasan verifikasi /
-   penampil paspor sebagai situs DeWEB (`<id>.2.<prosesor>.tape`) memakai alur TapeKit.
-   Bagus sebagai bukti "berjalan di DeWEB", tapi tidak bisa menggantikan aplikasi Next.js
-   (DeWEB hanya statis, tanpa server).
-3. **Yang TIDAK realistis:** memverifikasi OAuth X.com atau UID OKX *di dalam* sirkuit.
-   Sirkuit TapeOut tidak punya akses jaringan, tidak bisa memanggil API X/OKX, dan tidak
-   bisa memverifikasi identitas. Sirkuit hanya menghitung logika boolean dari bit input
-   yang diberikan — kejujuran input tetap bergantung pada pihak yang mengenkode input.
-   Jangan klaim sirkuit "membuktikan kemanusiaan"; yang bisa diklaim adalah sirkuit
-   "menegakkan aturan kebijakan secara terbuka dan bisa diperiksa siapa saja".
-4. **Jangan jadikan draf TAP sebagai fondasi.** Draf "Policy Circuit Gate" dan "Agent
-   Passports" di repo TAPs sangat relevan secara konsep (bahkan membahas batas belanja agen
-   sebagai sirkuit), tapi keduanya masih draf yang belum di-merge, dan fungsi on-chain yang
-   mereka butuhkan (`evalFile`/`stepFile`) belum terkonfirmasi ter-deploy.
-
-**Biaya kasar (mainnet X Layer, dari sumber):** tape-out sirkuit 3.829 gerbang menelan biaya
-bersih sekitar 0,0023 OKB pada Oktober 2026; membuka container tercatat 0,08 OKB di X Layer
-(data September 2026). Jadi satu sirkuit kecil + container kemungkinan menelan biaya jauh
-di bawah 0,5 OKB. Tetap butuh OKB mainnet sungguhan — **tidak ada testnet TapeOut** yang
-ditemukan.
+> **Research date:** 19 November 2026
+> **Status:** Research from documents and public sources only. No transactions, deploys, or
+> contract calls were executed during this research — all claims below come from
+> reading, not from direct testing by us.
+> **Context:** Xaverus is entering the OKX X Layer Build X Series ("X Layer TapeOut Accelerate")
+> competition. Competition requirement: the project must use TapeOut (TapeOut circuits,
+> contracts, or onchain data on X Layer, or run on X Layer DeWEB). Submission deadline:
+> 7 December 2026 at 23:59 UTC (= 8 December 2026 at 06:59 WIB), still provisional on the
+> official page.
 
 ---
 
-## 1. Apa itu TapeOut?
+## Recommendation summary
 
-TapeOut adalah protokol "manufaktur perangkat keras on-chain": desain, fabrikasi,
-verifikasi, dan komposisi sirkuit digital dipindahkan ke blockchain. Diluncurkan 15 Agustus
-2026 oleh pengembang dengan nama akun @Blonskr. Bukti awalnya adalah Behemoth, CPU 4-bit
-on-chain yang meniru spesifikasi Intel 4004 (1971).
+**What TapeOut is, briefly:** a protocol that turns digital logic gates (NAND and
+LATCH) into on-chain assets. Transistors are ERC-1155 tokens, circuits are ERC-721
+NFTs, and any circuit can be evaluated by anyone read-only and for free via an
+`eval()` call to the processor contract. Each circuit is bound to one "container" (an
+ERC-6551 account) that can store an entire website on-chain (this is what is called
+DeWEB).
 
-Sumber: whitepaper resmi (bahasa Mandarin),
+**Recommendation for Xaverus's "human-proof minting" feature:**
+
+1. **Main option (most realistic): on-chain data anchoring + one small policy circuit.**
+   - Tape out one small NAND circuit (tens to hundreds of gates) implementing a
+     simple deterministic policy check, e.g.: "mint is allowed if the
+     X-verified flag = 1 AND the OKX-UID-claim flag = 1 AND today's mint count < limit".
+     This circuit is called read-only via `eval()` from the Xaverus frontend/contract.
+   - Store the verification evidence (hash of the X handle, hash of the OKX UID,
+     wallet signature, timestamp) as a JSON file in that circuit's container via
+     SiteRegistry — this is "TapeOut onchain data" that anyone can verify via on-chain
+     SHA-256. Note (19 Nov 2026, code-review fix): the final anchor format (v2) does NOT
+     store raw signatures — the public on-chain file contains only hashes, and signatures
+     stay server-side with the proof. See docs/TAPEOUT_ANCHORING.md §2.
+   - This combination satisfies the competition requirement ("using TapeOut circuits,
+     contracts, or onchain data on X Layer") with honest claims and is doable in ~2 weeks.
+2. **Supporting option (optional):** publish one static page explaining verification /
+   a Safety Passport viewer as a DeWEB site (`<id>.2.<processor>.tape`) using the TapeKit flow.
+   Good as evidence of "running on DeWEB", but it cannot replace the Next.js
+   app (DeWEB is static only, no server).
+3. **What is NOT realistic:** verifying X.com OAuth or OKX UID *inside* the circuit.
+   TapeOut circuits have no network access, cannot call X/OKX APIs, and cannot
+   verify identity. A circuit only computes boolean logic from the input bits
+   given — the honesty of the input still depends on whoever encodes the input.
+   Do not claim the circuit "proves humanity"; what can be claimed is that the circuit
+   "enforces policy rules openly and verifiably by anyone".
+4. **Do not build on TAP drafts as a foundation.** The "Policy Circuit Gate" and "Agent
+   Passports" drafts in the TAPs repo are highly relevant conceptually (they even discuss
+   agent spending limits as circuits), but both are still unmerged drafts, and the
+   on-chain functions they need (`evalFile`/`stepFile`) are not confirmed deployed.
+
+**Rough cost (X Layer mainnet, from sources):** taping out a 3,829-gate circuit cost a net
+of about 0.0023 OKB in October 2026; opening a container was recorded at 0.08 OKB on
+X Layer (September 2026 data). So one small circuit + container likely costs far
+below 0.5 OKB. Real mainnet OKB is still needed — **no TapeOut testnet** was found.
+
+---
+
+## 1. What is TapeOut?
+
+TapeOut is an "on-chain hardware manufacturing" protocol: the design, fabrication,
+verification, and composition of digital circuits are moved to the blockchain. Launched
+15 August 2026 by a developer under the account name @Blonskr. Its first proof was
+Behemoth, a 4-bit on-chain CPU imitating the Intel 4004 specification (1971).
+
+Source: official whitepaper (Mandarin),
 [TapeOut-Protocol.pdf](https://tapeout.net/TapeOut-Protocol.pdf);
 [tapeout.net](https://tapeout.net/);
 [ODaily: An In-Depth Overview of the TapeOut Ecosystem](https://www.odaily.news/en/post/5213070).
 
-### Arsitektur singkat
+### Brief architecture
 
-| Lapisan | Bentuk on-chain | Keterangan |
+| Layer | On-chain form | Notes |
 | --- | --- | --- |
-| Transistor (NAND, LATCH) | Token ERC-1155 (fungible) | NAND = gerbang logika dasar (satu-satunya gerbang yang dibutuhkan — semua logika bisa dibangun dari NAND); LATCH = sel memori 1 bit. |
-| Sirkuit | NFT ERC-721 | Netlist (daftar "gerbang mana tersambung ke gerbang mana") yang diabadikan on-chain. Membakar transistor sejumlah gerbang → lahir satu Circuit NFT. |
-| Prosesor | Kontrak hasil kloning factory | "Pabrik" tempat sirkuit di-tape-out. Setiap prosesor punya harga transistor dan stok sendiri. Semua prosesor hasil kloning factory punya bytecode identik, sehingga sirkuit di prosesor mana pun bisa saling memanggil. |
-| Container | Akun ERC-6551 milik Circuit NFT | Setiap sirkuit punya satu container; di sinilah file situs DeWEB disimpan. Pemegang NFT mengendalikan container. |
-| Evaluasi | `eval(tokenId, bits)` read-only | Siapa pun bisa menjalankan sirkuit tanpa wallet dan tanpa biaya (panggilan read-only). Kontrak lain juga bisa memanggil sirkuit sebagai bagian dari logikanya — whitepaper menegaskan sirkuit tidak bisa memanggil kontrak lain atau menulis state, sehingga "paling buruk hanya mengembalikan jawaban yang salah". |
+| Transistor (NAND, LATCH) | ERC-1155 token (fungible) | NAND = basic logic gate (the only gate needed — all logic can be built from NAND); LATCH = 1-bit memory cell. |
+| Circuit | ERC-721 NFT | Netlist (a list of "which gate connects to which gate") immortalized on-chain. Burning transistors equal to the gate count → one Circuit NFT is born. |
+| Processor | Contract cloned from a factory | The "factory" where circuits are taped out. Each processor has its own transistor price and stock. All processors cloned from the factory have identical bytecode, so circuits on any processor can call each other. |
+| Container | ERC-6551 account owned by the Circuit NFT | Each circuit has one container; this is where DeWEB site files are stored. The NFT holder controls the container. |
+| Evaluation | `eval(tokenId, bits)` read-only | Anyone can run a circuit without a wallet and free of charge (read-only calls). Other contracts can also call a circuit as part of their logic — the whitepaper stresses that a circuit cannot call other contracts or write state, so "the worst case is only returning a wrong answer". |
 
-**Alur ekonomi (Proof of Design / PoD):** pengembang mengirim sirkuit untuk menyelesaikan
-tugas yang ditentukan; setelah terverifikasi, sirkuit bisa didaftarkan sebagai "mesin
-penambang" yang berhak atas imbalan token `$BEM` (total suplai 21 juta, diluncurkan di BNB
-Chain 21 Agustus 2026). PoD relevan untuk insentif, bukan untuk integrasi teknis Xaverus.
+**Economic flow (Proof of Design / PoD):** developers submit circuits to solve
+defined tasks; once verified, a circuit can be registered as a "mining machine"
+entitled to `$BEM` token rewards (total supply 21 million, launched on BNB
+Chain 21 August 2026). PoD is relevant for incentives, not for Xaverus's technical
+integration.
 
-**Rantai yang didukung:** BNB Smart Chain (56), X Layer (196), Base (8453). Nama on-chain
-memakai kode area: `<#ID>.<prosesor>` di BNB, `<#ID>.2.<prosesor>` di X Layer,
-`<#ID>.3.<prosesor>` di Base, ditambah akhiran `.tape` (contoh X Layer: `1.2.0.tape`).
-Sumber: [TapeKit README — Mainnet constants](https://github.com/TapeOutProtocol/TapeKit).
+**Supported chains:** BNB Smart Chain (56), X Layer (196), Base (8453). On-chain
+names use area codes: `<#ID>.<processor>` on BNB, `<#ID>.2.<processor>` on X Layer,
+`<#ID>.3.<processor>` on Base, plus the `.tape` suffix (X Layer example: `1.2.0.tape`).
+Source: [TapeKit README — Mainnet constants](https://github.com/TapeOutProtocol/TapeKit).
 
-**Status keamanan / tata kelola (penting untuk kejujuran submission):**
+**Security / governance status (important for submission honesty):**
 
-- 22 Oktober 2026: prosesor TapeOut "dibekukan" di ketiga chain — beacon prosesor sudah
-  tidak punya owner, jadi kode prosesor yang sudah ada tidak bisa diubah lagi. Namun
-  **factory-nya sendiri masih bisa di-upgrade**.
-  Sumber: [TapeKit README — Status and roadmap](https://github.com/TapeOutProtocol/TapeKit).
-- Kontrak SiteRegistry di BNB Chain (per pemeriksaan read-only independen 14 November 2026)
-  admin-nya adalah wallet kunci tunggal biasa, bukan multisig, dan belum melepaskan kontrol
-  — artinya catatan file secara prinsip bisa diubah lewat upgrade.
-  Sumber: [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html).
-- TapeKit (kernel + gateway) **belum diaudit independen**.
-  Sumber: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit).
-- Situs resmi tapeout.net menyatakan protokol v2.0 masih dalam pengembangan dan belum
-  di-deploy, sehingga kontrak factory saat ini tetap upgradeable di bawah multisig 3/5.
-  Sumber: [tapeout.net](https://tapeout.net/) (bagian pernyataan hukum di bawah halaman).
+- 22 October 2026: TapeOut processors were "frozen" on all three chains — processor
+  beacons no longer have an owner, so existing processor code can no longer be changed.
+  However, **the factory itself can still be upgraded**.
+  Source: [TapeKit README — Status and roadmap](https://github.com/TapeOutProtocol/TapeKit).
+- The SiteRegistry contract on BNB Chain (per an independent read-only inspection on
+  14 November 2026) has as its admin an ordinary single-key wallet, not a multisig,
+  and has not relinquished control — meaning file records could in principle be changed
+  via an upgrade.
+  Source: [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html).
+- TapeKit (kernel + gateway) has **not been independently audited**.
+  Source: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit).
+- The official tapeout.net site states that protocol v2.0 is still in development and
+  not yet deployed, so the current factory contract remains upgradeable under a 3/5 multisig.
+  Source: [tapeout.net](https://tapeout.net/) (legal statement section at the bottom of the page).
 
-**Jangan tertukar:** token `TAPEOUTX` di X Layer adalah token terpisah yang tidak terkait
-dengan TapeOut Protocol (token protokolnya adalah `$BEM`).
-Sumber: [Bitrue — TapeOut X (TAPEOUTX)](https://www.bitrue.com/blog/tapeout-x-tapeoutx-price-contract-address-how-to-buy).
+**Do not confuse:** the `TAPEOUTX` token on X Layer is a separate token unrelated
+to the TapeOut Protocol (the protocol token is `$BEM`).
+Source: [Bitrue — TapeOut X (TAPEOUTX)](https://www.bitrue.com/blog/tapeout-x-tapeoutx-price-contract-address-how-to-buy).
 
-### Tautan resmi utama
+### Main official links
 
-| Sumber | Tautan |
+| Source | Link |
 | --- | --- |
-| Situs resmi TapeOut | https://tapeout.net/ |
+| Official TapeOut site | https://tapeout.net/ |
 | Whitepaper / manifesto | https://tapeout.net/TapeOut-Protocol.pdf |
-| Organisasi GitHub resmi (TapeOut Labs) | https://github.com/TapeOutProtocol |
-| Repo TapeKit (kernel browser + TapeSend) | https://github.com/TapeOutProtocol/TapeKit |
-| Repo TAPs (usulan standar protokol) | https://github.com/TapeOutProtocol/TAPs |
-| Gateway TapeKit | https://tapekit.org/ |
-| Halaman lomba resmi OKX | https://web3.okx.com/xlayer/build-x-series |
-| Dokumen X Layer (OKX) | https://web3.okx.com/xlayer/docs/developer/rpc-endpoints/rpc-endpoints |
+| Official GitHub organization (TapeOut Labs) | https://github.com/TapeOutProtocol |
+| TapeKit repo (browser kernel + TapeSend) | https://github.com/TapeOutProtocol/TapeKit |
+| TAPs repo (protocol standard proposals) | https://github.com/TapeOutProtocol/TAPs |
+| TapeKit gateway | https://tapekit.org/ |
+| Official OKX competition page | https://web3.okx.com/xlayer/build-x-series |
+| X Layer docs (OKX) | https://web3.okx.com/xlayer/docs/developer/rpc-endpoints/rpc-endpoints |
 
-### Kontrak TapeOut di X Layer (chain 196)
+### TapeOut contracts on X Layer (chain 196)
 
-Dari README TapeKit (bagian "Mainnet constants") dan dokumen 21 NAND (bagian "Contract
-addresses"). **Verifikasi keberadaan (19 Nov 2026, read-only):** keenam alamat di bawah
-dicek lewat `cast code --rpc-url https://rpc.xlayer.tech` dan semuanya mengembalikan
-bytecode (factory 262 karakter hex, container opener 5.210, SiteRegistry 354/proxy,
-DomainBinding 354/proxy, DeWebHub 158/proxy, implementasi DeWebHub 25.402) — jadi
-kontrak-kontrak itu benar ada di X Layer mainnet. Yang masih belum terverifikasi adalah
-perilaku/ABI masing-masing (mis. bentuk pasti `eval()` untuk pemanggilan antar-kontrak)
-— wajib divalidasi sebelum dipakai di kode.
+From the TapeKit README ("Mainnet constants" section) and the 21 NAND docs ("Contract
+addresses" section). **Existence verification (19 Nov 2026, read-only):** the six
+addresses below were checked via `cast code --rpc-url https://rpc.xlayer.tech` and all
+returned bytecode (factory 262 hex characters, container opener 5,210, SiteRegistry
+354/proxy, DomainBinding 354/proxy, DeWebHub 158/proxy, DeWebHub implementation 25,402)
+— so those contracts really exist on X Layer mainnet. What is still unverified is
+each one's behaviour/ABI (e.g. the exact form of `eval()` for cross-contract calls)
+— must be validated before use in code.
 
-| Kontrak | Alamat di X Layer |
+| Contract | Address on X Layer |
 | --- | --- |
 | Processor factory | `0x1f09DAeFA827f02CBb40967cc91b259763760761` |
 | Container opener | `0x536adD8F30f03b69f6fbF29d425A816A0dC50106` |
 | SiteRegistry (proxy) | `0xd6EFb7adCc9c83dC4924Ad56f6a8E4e969b9ADB6` |
 | DomainBinding (proxy) | `0x68809Fd2fb343aA57D0aeB7f33Defe477c9666f9` |
-| DeWebHub / TapeSend hub (proxy) | `0xe61A9C7213a6Aa616C246a2B569e555B417b25ee` (implementasi X Layer menurut 21 NAND: `0xdCC57797089eBD9f26e686379A4323f353a3F9C6`) |
+| DeWebHub / TapeSend hub (proxy) | `0xe61A9C7213a6Aa616C246a2B569e555B417b25ee` (X Layer implementation per 21 NAND: `0xdCC57797089eBD9f26e686379A4323f353a3F9C6`) |
 
-Sumber: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit),
+Source: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit),
 [21 NAND docs — Contract addresses](https://nand.aihashrate.stream/en/reference/contracts.html).
 
 ---
 
-## 2. Cara developer mengintegrasikan TapeOut
+## 2. How developers integrate TapeOut
 
-### 2.1 Sirkuit: bahasa dan alur kerja
+### 2.1 Circuits: language and workflow
 
-Tidak ada bahasa pemrograman khusus TapeOut. Logika ditulis sebagai **netlist NAND-only**
-(daftar gerbang + sambungan kabel antar gerbang). Alur yang didokumentasikan:
+There is no TapeOut-specific programming language. Logic is written as a **NAND-only
+netlist** (a list of gates + wire connections between gates). The documented flow:
 
-1. **Tentukan komputasi kecil** dengan hasil yang jelas — contoh: penjumlahan dua angka
-   8-bit (~70 gerbang), pembanding dua angka, atau lookup tabel kecil.
-2. **Tulis netlist NAND-only.** Bisa menulis logika dulu dalam **Verilog**, lalu memakai
-   tool sintesis open-source **Yosys** untuk mengubahnya menjadi netlist NAND-only. Uji
-   semua input di komputer sendiri sebelum naik on-chain.
-3. **Pilih prosesor.** Prosesor adalah "pabrik" di TapeOut; masing-masing punya harga
-   transistor dan sisa stok. Beli transistor sejumlah gerbang sirkuitmu.
-4. **Tape out.** Lewat wallet, tulis netlist on-chain dalam satu transaksi. Setelah selesai,
-   sirkuit mendapat nomor (misalnya `3.2.245`) dan satu Container account.
-5. **Jalankan dan periksa.** Menjalankan sirkuit on-chain secara read-only gratis; siapa
-   pun bisa memanggil dan memeriksa hasilnya.
+1. **Define a small computation** with a clear result — e.g.: adding two 8-bit
+   numbers (~70 gates), comparing two numbers, or a small table lookup.
+2. **Write the NAND-only netlist.** You can write the logic first in **Verilog**, then use
+   the open-source synthesis tool **Yosys** to convert it into a NAND-only netlist. Test
+   all inputs on your own computer before going on-chain.
+3. **Choose a processor.** A processor is the "factory" in TapeOut; each has a transistor
+   price and remaining stock. Buy transistors equal to the number of gates in your circuit.
+4. **Tape out.** Via a wallet, write the netlist on-chain in a single transaction. Once done,
+   the circuit gets a number (e.g. `3.2.245`) and one Container account.
+5. **Run and verify.** Running a circuit on-chain read-only is free; anyone
+   can call and check the results.
 
-Alternatif tanpa kode: **Canvas** di tapeout.net — seret-letak komponen NAND/LATCH di
-browser, simulasi berjalan lokal dan gratis sampai puas, baru tape-out.
-Sumber: [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/),
+Code-free alternative: **Canvas** on tapeout.net — drag-and-drop NAND/LATCH components in
+the browser; simulation runs locally and free until you're satisfied, then tape out.
+Source: [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/),
 whitepaper §3.
 
-**Batasan ukuran:** satu sirkuit harus ditulis dalam satu transaksi. Di BNB Chain, batas
-gas per transaksi 16.777.216 (BEP-652) dengan ~2.900 gas per gerbang NAND membatasi sirkuit
-sampai ~5.700 gerbang. Angka setara untuk X Layer **tidak ditemukan** dalam riset ini —
-perlu dicek (lihat §8). Evaluasi read-only `eval()` diukur komunitas sekitar 2.468 gas per
-gerbang (bukan angka resmi protokol).
-Sumber: [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/),
+**Size limits:** a circuit must be written in a single transaction. On BNB Chain, the
+per-transaction gas limit of 16,777,216 (BEP-652) with ~2,900 gas per NAND gate limits
+circuits to ~5,700 gates. The equivalent figure for X Layer was **not found** in this
+research — needs checking (see §8). Read-only `eval()` evaluation was measured by the
+community at around 2,468 gas per gate (not an official protocol figure).
+Source: [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/),
 [TAPI-25 §3](https://github.com/brucelanlan/tapeapi/blob/HEAD/spec/TAPI-25.md).
 
-### 2.2 Hello world minimal (sirkuit)
+### 2.2 Minimal hello world (circuit)
 
 ```text
-1. Tulis adder 8-bit (atau komparator) dalam Verilog.
-2. Yosys: sintesis ke netlist NAND-only; simulasi lokal semua input.
-3. Di tapeout.net, pilih prosesor X Layer, beli transistor = jumlah gerbang.
-4. Tape out lewat wallet (butuh sedikit OKB) → dapat Circuit ID + container.
-5. Verifikasi read-only dengan Foundry cast (contoh pola dari 21 NAND docs):
+1. Write an 8-bit adder (or comparator) in Verilog.
+2. Yosys: synthesize to a NAND-only netlist; simulate all inputs locally.
+3. On tapeout.net, choose an X Layer processor, buy transistors = gate count.
+4. Tape out via wallet (needs a little OKB) → get Circuit ID + container.
+5. Verify read-only with Foundry cast (example pattern from the 21 NAND docs):
 
-   cast call <alamat-kontrak-prosesor> \
+   cast call <processor-contract-address> \
      "eval(uint256,bytes)(bytes)" <circuit-id> 0xff7f \
      --rpc-url https://rpc.xlayer.tech
 ```
 
-Contoh nyata yang terdokumentasi: sirkuit #279 ("21 gates that drive") di BNB Chain
-dijalankan dengan `cast call 0x6Fb4089e7Cbaa9660Fd11056274Cbd8117EE5B38
+A documented real example: circuit #279 ("21 gates that drive") on BNB Chain
+was run with `cast call 0x6Fb4089e7Cbaa9660Fd11056274Cbd8117EE5B38
 "eval(uint256,bytes)(bytes)" 279 0xff7f`.
-Sumber: [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html).
+Source: [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html).
 
-### 2.3 Kontrak di X Layer memanggil sirkuit
+### 2.3 Contracts on X Layer calling a circuit
 
-Whitepaper (§5) menyatakan kontrak mana pun di chain yang sama bisa memakai sirkuit sebagai
-bagian dari logikanya lewat pemanggilan `eval()`. Laporan mingguan ekosistem 12–18 Oktober
-2026 juga mencatat "smart contracts on X Layer can directly call the circuit an NFT is
-bound to". Namun: **tidak ditemukan contoh kode resmi / ABI kanonis yang terdokumentasi
-untuk pemanggilan antar-kontrak ini** — spesifikasi TAPI-25 menyebut ABI `eval()` yang
-normatif masih TODO dan angka yang ada berasal dari "pengukuran komunitas".
-Sumber: [whitepaper](https://tapeout.net/TapeOut-Protocol.pdf),
+The whitepaper (§5) states that any contract on the same chain can use a circuit as
+part of its logic via an `eval()` call. The ecosystem weekly report for 12–18 October
+2026 also notes "smart contracts on X Layer can directly call the circuit an NFT is
+bound to". However: **no official code example / canonical documented ABI was found
+for this cross-contract call** — the TAPI-25 specification says the normative `eval()`
+ABI is still TODO and the figures available come from "community measurements".
+Source: [whitepaper](https://tapeout.net/TapeOut-Protocol.pdf),
 [TapeOut Ecosystem Weekly Report Oct 12–18](https://teletype.in/@wessd6/tapeoutweekrep?utm_source=teletype&utm_medium=feed_atom&utm_campaign=wessd6),
 [TAPI-25](https://github.com/brucelanlan/tapeapi/blob/HEAD/spec/TAPI-25.md).
 
-Implikasi praktis: untuk Xaverus, cara paling aman adalah memanggil `eval()` secara
-read-only dari backend/frontend (off-chain) dan/atau dari kontrak hanya setelah ABI-nya
-dikonfirmasi lewat pembacaan kontrak prosesor yang sebenarnya. Jangan mengasumsikan ABI
-dari dokumen sekunder.
+Practical implication: for Xaverus, the safest approach is to call `eval()` read-only
+from the backend/frontend (off-chain) and/or from a contract only after its ABI is
+confirmed by reading the actual processor contract. Do not assume the ABI
+from secondary documents.
 
-### 2.4 Data on-chain (DeWEB / SiteRegistry)
+### 2.4 On-chain data (DeWEB / SiteRegistry)
 
-Satu situs web utuh disimpan di kontrak SiteRegistry di bawah nama container sirkuit.
-Setiap file mencatat ukuran, tipe konten, dan SHA-256 yang dideklarasikan pemilik; pembaca
-memverifikasi setiap byte terhadap hash itu.
+A whole website is stored in the SiteRegistry contract under the circuit container's
+name. Each file records its size, content type, and the SHA-256 declared by the owner;
+readers verify every byte against that hash.
 
-Alur publikasi (dari Site Owner Handbook TapeKit):
+Publication flow (from the TapeKit Site Owner Handbook):
 
-1. Punya sirkuit (NFT) dan container-nya sudah **dibuka** (lewat container opener; konsol
-   HashPort melakukan ini untukmu).
-2. Siapkan folder statis: `index.html` di root, aset di subfolder, path relatif, nama file
-   ASCII (NFC). Tanpa kode server.
-3. Publikasikan lewat konsol HashPort (hosted, tanda tangan wallet) **atau** lewat
-   pemanggilan kontrak langsung:
-   - `putFile(container, path, contentType, sha256Hash, firstChunk)` — chunk pertama
-     ≤ 24.000 byte; kalau file sudah ada, ini **mengganti** seluruhnya.
-   - `appendChunk(container, path, expectIndex, chunk)` per chunk 24.000 byte.
-   - Opsional `setFallback(container, path)` untuk SPA (rute tanpa ekstensi jatuh ke
-     `index.html`).
-   - `removeFile(container, path)` untuk menghapus.
-4. **Aktivasi nama:** klien yang mengikuti spesifikasi hanya menampilkan situs yang namanya
-   sudah diaktivasi — pembayaran di kontrak DomainBinding. Harga yang tercantum di README
-   TapeKit adalah `monthlyFee` = 0,08 BNB per 30 hari (harga BNB Chain; harga untuk X Layer
-   tidak tercantum — lihat §8). Satu pembayaran per container; sisa waktu ikut berpindah
-   kalau NFT dijual.
+1. Own a circuit (NFT) and its container is already **opened** (via the container
+   opener; the HashPort console does this for you).
+2. Prepare a static folder: `index.html` at the root, assets in subfolders, relative
+   paths, ASCII file names (NFC). No server code.
+3. Publish via the HashPort console (hosted, wallet signature) **or** via
+   direct contract calls:
+   - `putFile(container, path, contentType, sha256Hash, firstChunk)` — first chunk
+     ≤ 24,000 bytes; if the file already exists, this **replaces** it entirely.
+   - `appendChunk(container, path, expectIndex, chunk)` per 24,000-byte chunk.
+   - Optional `setFallback(container, path)` for SPAs (extensionless routes fall back
+     to `index.html`).
+   - `removeFile(container, path)` to delete.
+4. **Name activation:** spec-compliant clients only display sites whose names
+   have been activated — payment in the DomainBinding contract. The price listed in
+   the TapeKit README is `monthlyFee` = 0.08 BNB per 30 days (BNB Chain price; the
+   X Layer price is not listed — see §8). One payment per container; remaining time
+   transfers if the NFT is sold.
 
-Batasan (SPEC §5–§6): chunk 24.000 byte; satu file maks 350 chunk = 8.400.000 byte; klien
-menampilkan maks 5.000 path; baca per panggilan 96 KB. Setiap chunk di-deploy sebagai
-kontrak kecil, jadi biaya kira-kira sebanding dengan jumlah byte (~200 gas per byte kode
-yang di-deploy + overhead) — **minify dan kompres dulu; jangan publikasikan source map
-atau `node_modules`**.
+Limits (SPEC §5–§6): 24,000-byte chunks; one file max 350 chunks = 8,400,000 bytes;
+clients display max 5,000 paths; 96 KB read per call. Each chunk is deployed as a
+small contract, so cost is roughly proportional to byte count (~200 gas per byte of
+deployed code + overhead) — **minify and compress first; never publish source maps
+or `node_modules`**.
 
-Catatan: TapeRelay (diumumkan 18 November 2026, masih fase uji ~2 minggu di X Layer
-mainnet) memperluas batas satu file dari 8,4 MB menjadi ~1 PiB lewat penyimpanan off-chain
-di node relay, dengan pesan tanpa gas dan penyimpanan berbayar `$BEM` di atas jatah gratis
-5 GiB per sirkuit per node. Namun file/hash TIDAK dicatat on-chain di TapeRelay — hanya
-daftar node, kunci publik enkripsi, dan data pembayaran. Untuk kebutuhan Xaverus (bukti
-yang bisa diverifikasi on-chain), SiteRegistry tetap jalur yang tepat.
-Sumber: [TapeKit README — Site owner handbook](https://github.com/TapeOutProtocol/TapeKit),
+Note: TapeRelay (announced 18 November 2026, still in a ~2-week test phase on X Layer
+mainnet) extends the per-file limit from 8.4 MB to ~1 PiB via off-chain storage
+on relay nodes, with gasless messages and `$BEM`-paid storage above a free allowance
+of 5 GiB per circuit per node. However, files/hashes are NOT recorded on-chain in
+TapeRelay — only the node list, encryption public keys, and payment data. For
+Xaverus's needs (evidence verifiable on-chain), SiteRegistry remains the right path.
+Source: [TapeKit README — Site owner handbook](https://github.com/TapeOutProtocol/TapeKit),
 [KuCoin Insight — TapeRelay](https://www.kucoin.com/news/insight/X/6afd698a9278e40007d87d41).
 
 ### 2.5 DeWEB
 
-DeWEB = situs/aplikasi yang file-nya hidup sepenuhnya on-chain di container sirkuit,
-dibaca langsung dari chain dan diverifikasi per byte (TapeKit), tanpa DNS, tanpa server.
-Bisa dibuka lewat nama `tape://<id>.<prosesor>.tape`, lewat gateway TapeKit
-(`https://<id>-<prosesor>.tapekit.org/`), lewat ekstensi browser, atau lewat domain biasa
-yang diikat ke container (domain binding, diluncurkan TapeCode 13 Oktober 2026 — akses
-domain biasa tetap bergantung DNS dan layanan gateway; verifikasi on-chain independen
-butuh klien yang mendukung aturan verifikasi TapeKit).
-Sumber: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit),
+DeWEB = sites/applications whose files live entirely on-chain in a circuit container,
+read directly from the chain and verified per byte (TapeKit), without DNS, without a
+server. They can be opened via the name `tape://<id>.<processor>.tape`, via the TapeKit
+gateway (`https://<id>-<processor>.tapekit.org/`), via a browser extension, or via a
+regular domain bound to the container (domain binding, launched by TapeCode 13 October
+2026 — regular-domain access still depends on DNS and gateway services; independent
+on-chain verification requires a client supporting the TapeKit verification rules).
+Source: [TapeKit README](https://github.com/TapeOutProtocol/TapeKit),
 [TapeOut Ecosystem Weekly Report Oct 12–18](https://teletype.in/@wessd6/tapeoutweekrep?utm_source=teletype&utm_medium=feed_atom&utm_campaign=wessd6).
 
 ---
 
 ## 3. FabX, TapeCode, TapeKit, TapeSend
 
-Halaman lomba menyebut keempatnya sebagai contoh kemampuan ekosistem ("penggunaan proyek
-atau tool tertentu tidak diwajibkan").
+The competition page names all four as examples of ecosystem capabilities ("use of any
+particular project or tool is not required").
 
-### FabX — miner komunitas TapeOut di X Layer
+### FabX — TapeOut community miner on X Layer
 
-- Situs: [fabx.tech](https://fabx.tech/). Pemenang pertama TapeOut Genesis Transistor
+- Site: [fabx.tech](https://fabx.tech/). First winner of the TapeOut Genesis Transistor
   Hackathon.
-- "Miner komunitas pertama untuk TapeOut di X Layer": mekanisme mining `$FAB` (7.200 FAB
-  per hari; 99% untuk miner terverifikasi). Semakin ramping desain sirkuit dan semakin
-  populer DeWEB yang terikat, semakin banyak `$FAB` yang ditambang. Hashrate = (burn basis
-  + design premium) × bobot prosesor. Ada akselerasi lewat staking BEM dan OKB.
-- **Relevansi untuk Xaverus: rendah.** FabX adalah lapisan insentif/mining, bukan tool
-  integrasi. Satu-satunya kaitan: kalau Xaverus mempublikasikan DeWEB yang ramai dikunjungi,
-  itu bisa menaikkan bobot mining miner yang terikat — bukan sesuatu yang dibutuhkan fitur
-  human-proof minting. Tidak perlu dipakai.
+- "The first community miner for TapeOut on X Layer": a `$FAB` mining mechanism (7,200 FAB
+  per day; 99% for verified miners). The leaner the circuit design and the more popular
+  the bound DeWEB, the more `$FAB` is mined. Hashrate = (base burn
+  + design premium) × processor weight. There is acceleration via BEM and OKB staking.
+- **Relevance for Xaverus: low.** FabX is an incentive/mining layer, not an
+  integration tool. The only connection: if Xaverus publishes a heavily visited DeWEB,
+  it could raise the mining weight of the bound miner — not something the human-proof
+  minting feature needs. No need to use it.
 
-### TapeCode — tool pengembangan AI untuk DeWEB
+### TapeCode — AI development tool for DeWEB
 
-- Tool AI resmi ekosistem TapeOut: menghasilkan aplikasi dari bahasa natural, me-review
-  kode otomatis, membuat circuit container, dan men-deploy smart contract + situs on-chain
-  dalam satu klik. Mendukung mengubah aturan game menjadi sirkuit on-chain dengan verifikasi
-  saat game dimulai.
-- 12 Oktober 2026: lolos penetration test oleh firma keamanan Salus. 13 Oktober 2026:
-  meluncurkan domain binding (domain biasa → container on-chain). Selama program akselerator
-  X Layer × TapeOut, setiap top-up kredit komputasi TapeCode mendapat bonus +50% (tanpa
-  batas, sampai akhir 2026, biayanya ditanggung Blonskr pribadi).
-- **Tidak ditemukan URL situs resmi / dokumentasi mandiri TapeCode** dalam riset ini
-  (pencarian hanya mengembalikan laporan mingguan dan post X). Kemungkinan diakses lewat
-  tapeout.net atau aplikasi tersendiri — perlu ditanyakan di kanal Telegram dukungan lomba.
-- **Relevansi untuk Xaverus: sedang-rendah.** TapeCode adalah tool bantu membangun (AI
-  coding + deploy), bukan komponen runtime yang dipakai aplikasi. Xaverus sudah punya
-  codebase Next.js + Foundry sendiri; memakai TapeCode untuk men-generate ulang aplikasi
-  tidak masuk akal. Potensi kegunaan: mempercepat pembuatan halaman DeWEB statis pendamping
-  atau men-deploy kontrak lewat alurnya — tapi tanpa dokumentasi resmi yang bisa dibaca,
-  jangan jadikan ini jalur kritis.
+- The ecosystem's official TapeOut AI tool: generates applications from natural language,
+  auto-reviews code, creates circuit containers, and deploys smart contracts + on-chain
+  sites in one click. Supports turning game rules into on-chain circuits with verification
+  when the game starts.
+- 12 October 2026: passed a penetration test by security firm Salus. 13 October 2026:
+  launched domain binding (regular domain → on-chain container). During the X Layer ×
+  TapeOut accelerator program, every TapeCode compute-credit top-up gets a +50% bonus
+  (unlimited, until end of 2026, paid for personally by Blonskr).
+- **No official TapeCode website URL / standalone documentation was found** in this
+  research (searches only returned weekly reports and X posts). Probably accessed via
+  tapeout.net or a standalone app — ask in the competition support Telegram channel.
+- **Relevance for Xaverus: low-medium.** TapeCode is a build-assist tool (AI
+  coding + deploy), not a runtime component used by the app. Xaverus already has its
+  own Next.js + Foundry codebase; using TapeCode to regenerate the app makes no sense.
+  Potential use: speeding up creation of the companion static DeWEB page or deploying
+  contracts via its flow — but without official documentation to read, do not make
+  this a critical path.
 
-### TapeKit — kernel browser open-source untuk DeWEB (PALING RELEVAN)
+### TapeKit — open-source browser kernel for DeWEB (MOST RELEVANT)
 
-- Repo resmi: [github.com/TapeOutProtocol/TapeKit](https://github.com/TapeOutProtocol/TapeKit)
-  (MIT untuk kode, CC0 untuk teks spesifikasi; dibuat 13 September 2026; 27 commit saat
-  riset ini).
-- Isi repo: `kernel/` (`@tapekit/kernel`, modul ES tanpa dependensi — resolusi nama,
-  kesepakatan multi-node, verifikasi SHA-256 per file, cache), `sw-gateway/` (gateway
-  Service Worker agar browser biasa membuka situs on-chain), `extension/` (ekstensi Chrome
-  MV3), `viewer/` (penampil mode pratinjau), `send/` + `apps/tapesend/` (TapeSend),
-  `SPEC.md` (spesifikasi `tape://` v0.2, 13 September 2026 — normatif untuk BNB Chain;
-  konstanta X Layer/Base ada di `kernel/src/config.js`).
-- **Cara pakai singkat (dari README):**
+- Official repo: [github.com/TapeOutProtocol/TapeKit](https://github.com/TapeOutProtocol/TapeKit)
+  (MIT for code, CC0 for spec text; created 13 September 2026; 27 commits at the time
+  of this research).
+- Repo contents: `kernel/` (`@tapekit/kernel`, dependency-free ES module — name resolution,
+  multi-node agreement, per-file SHA-256 verification, cache), `sw-gateway/` (Service Worker
+  gateway so ordinary browsers open on-chain sites), `extension/` (Chrome MV3 extension),
+  `viewer/` (preview-mode viewer), `send/` + `apps/tapesend/` (TapeSend),
+  `SPEC.md` (`tape://` v0.2 specification, 13 September 2026 — normative for BNB Chain;
+  X Layer/Base constants are in `kernel/src/config.js`).
+- **Quick usage (from the README):**
   ```js
   import { createKernel } from './kernel/src/index.js';
-  const kernel = createKernel();                       // default: 4 node publik, 2 harus sepakat
+  const kernel = createKernel();                       // default: 4 public nodes, 2 must agree
   const res = await kernel.resolve('1.2.0.tape');      // status 'ok' | 'unpaid' | ...
-  const site = await kernel.openSite(res);             // hanya manifest
-  const file = await site.get('index.html');           // byte terverifikasi vs SHA-256 on-chain
+  const site = await kernel.openSite(res);             // manifest only
+  const file = await site.get('index.html');           // bytes verified vs on-chain SHA-256
   ```
-  Belum ada rilis npm (`@tapekit/kernel` di npm masih ada di roadmap) — import langsung
-  dari repo. Tes: `npm test` (unit, offline), `npm run test:mainnet` (read-only mainnet,
-  tanpa kunci/transaksi), `npm run dev:gateway` (gateway lokal di port 8096).
-- **Relevansi untuk Xaverus: tinggi.** TapeKit adalah cara kanonis untuk (a) membaca dan
-  memverifikasi data on-chain TapeOut dari aplikasi kita, dan (b) mempublikasikan +
-  memverifikasi situs DeWEB pendamping. Kernel-nya bisa dipakai di Node/Next.js untuk
-  membaca file bukti dari container sirkuit kita dengan verifikasi hash.
+  No npm release yet (`@tapekit/kernel` on npm is still on the roadmap) — import directly
+  from the repo. Tests: `npm test` (unit, offline), `npm run test:mainnet` (read-only mainnet,
+  no keys/transactions), `npm run dev:gateway` (local gateway on port 8096).
+- **Relevance for Xaverus: high.** TapeKit is the canonical way to (a) read and
+  verify TapeOut on-chain data from our app, and (b) publish + verify the companion
+  DeWEB site. Its kernel can be used in Node/Next.js to read evidence files from our
+  circuit container with hash verification.
 
-### TapeSend — lapisan pesan DeWEB
+### TapeSend — DeWEB messaging layer
 
-- Pesan antar-container, tercatat di inbox on-chain di chain pengirim; identitas = container
-  sirkuit; endpoint membawa chain ID sehingga satu alamat berlaku lintas chain. Spesifikasi
-  TAP-10 (draf v0.5, 17 September 2026). Hub DeWebHub live di BNB Chain (dan menurut 21 NAND
-  docs juga ter-deploy di X Layer dan Base, alamat proxy sama).
-  Setiap pesan TapeSend ditulis on-chain dan dikenakan gas (berbeda dengan TapeRelay yang
-  pesan-nya tanpa gas tapi off-chain).
-- Kode ada di repo TapeKit (`send/`, `send/contracts/` — proyek Foundry dengan unit, fuzz,
-  invariant, dan fork test; `send/module/` = `@tapekit/send`; `apps/tapesend/` = klien web,
-  desktop Electron, iOS/Android Capacitor).
-- **Relevansi untuk Xaverus: rendah.** TapeSend adalah infrastruktur pesan antar-container
-  (chat antar agen/situs). Fitur human-proof minting tidak butuh pengiriman pesan antar
-  container. Tidak perlu dipakai, kecuali di masa depan ada kebutuhan notifikasi antar-agen.
+- Messages between containers, recorded in an on-chain inbox on the sender's chain;
+  identity = circuit container; endpoints carry the chain ID so one address works across
+  chains. TAP-10 specification (draft v0.5, 17 September 2026). DeWebHub live on BNB Chain
+  (and per the 21 NAND docs also deployed on X Layer and Base, same proxy address).
+  Every TapeSend message is written on-chain and charged gas (unlike TapeRelay, whose
+  messages are gasless but off-chain).
+- Code is in the TapeKit repo (`send/`, `send/contracts/` — a Foundry project with unit,
+  fuzz, invariant, and fork tests; `send/module/` = `@tapekit/send`; `apps/tapesend/` =
+  web client, Electron desktop, iOS/Android Capacitor).
+- **Relevance for Xaverus: low.** TapeSend is messaging infrastructure between containers
+  (chat between agents/sites). The human-proof minting feature needs no messaging between
+  containers. No need to use it, except if a future need for inter-agent notifications arises.
 
-### Sebutan terkait lain
+### Other related names
 
-- **TapeAPI** (komunitas, bukan resmi protokol): lapisan layanan/API di atas TapeOut —
-  identitas layanan on-chain, jawaban bertanda tangan yang bisa diverifikasi, dukungan MCP.
+- **TapeAPI** (community, not official protocol): a service/API layer on top of TapeOut —
+  on-chain service identity, verifiable signed answers, MCP support.
   Repo [github.com/BruceLanLan/tapeapi](https://github.com/brucelanlan/tapeapi), SDK
-  `@tapeapi/sdk` v3.0.0 (6 November 2026), belum ada di npm (instal dari tarball rilis
-  GitHub). Relevansi: sedang — pola "jawaban layanan bertanda tangan yang terikat ke
-  container sirkuit" mirip dengan yang Xaverus butuhkan untuk bukti verifikasi, tapi TapeAPI
-  berorientasi BNB Chain dan escrow pembayaran-nya belum di-deploy. Lebih berguna sebagai
-  referensi desain daripada dependensi.
-- **TapeRelay** (baru, 18 November 2026): jaringan penyimpanan file besar + pesan terenkripsi
-  di X Layer mainnet, fase uji ~2 minggu, klien npm `@taperelay/client` dan
-  `@tapestore/client`. Relevansi: rendah untuk saat ini (masih fase uji, data off-chain).
-- **TAPs** (repo usulan standar): tujuh draf sudah di-merge sebagai Draft (TAP-11, TAP-13
-  s.d. TAP-18; "merge bukan adopsi") dan tujuh lagi dalam peninjauan. Dua draf yang sangat
-  relevan secara konsep untuk Xaverus — keduanya dari BruceLanLan, keduanya **belum
-  di-merge** (per 24 Oktober 2026):
+  `@tapeapi/sdk` v3.0.0 (6 November 2026), not yet on npm (install from GitHub release
+  tarball). Relevance: medium — the pattern of "signed service answers bound to a
+  circuit container" resembles what Xaverus needs for verification evidence, but TapeAPI
+  is BNB-Chain-oriented and its payment escrow is not yet deployed. More useful as a
+  design reference than a dependency.
+- **TapeRelay** (new, 18 November 2026): large-file storage network + encrypted messages
+  on X Layer mainnet, ~2-week test phase, npm clients `@taperelay/client` and
+  `@tapestore/client`. Relevance: low for now (still in test phase, data off-chain).
+- **TAPs** (standards proposal repo): seven drafts already merged as Draft (TAP-11, TAP-13
+  through TAP-18; "merge is not adoption") and seven more under review. Two drafts highly
+  relevant conceptually for Xaverus — both from BruceLanLan, both **not yet
+  merged** (as of 24 October 2026):
   - *Policy Circuit Gate* ([PR #84](https://github.com/TapeOutProtocol/TAPs/pull/84)):
-    batas belanja agen ditulis sebagai sirkuit kecil (`tapnet/1`, maks 49.152 byte, 128 pin
-    input, 8 pin output); input membawa satu "request word" (jumlah, kelas aset, kelas
-    counterparty, jenis request, indeks hari UTC, jam, hari dalam minggu); binding lewat
-    pernyataan EIP-712 `PolicyBinding`. Verifikasi off-chain dengan evaluator referensi
-    TAP-02, atau on-chain lewat `evalFile`/`stepFile` "bila policynya kecil" — namun
-    `evalFile`/`stepFile` berasal dari draf lain (#67) yang **belum di-merge**. Draf ini
-    juga jujur menyatakan: gate hanya membatasi pihak yang memeriksanya; bukan penjaga
-    penandatanganan.
+    agent spending limits written as a small circuit (`tapnet/1`, max 49,152 bytes, 128 input
+    pins, 8 output pins); input carries one "request word" (amount, asset class, counterparty
+    class, request type, UTC day index, hour, day of week); binding via an EIP-712
+    `PolicyBinding` statement. Off-chain verification with the TAP-02 reference evaluator,
+    or on-chain via `evalFile`/`stepFile` "if the policy is small" — however,
+    `evalFile`/`stepFile` come from another draft (#67) that is **not yet merged**. This draft
+    also honestly states: the gate only constrains parties that check it; it is not a
+    signing guard.
   - *Agent Passports for Container Services*
-    ([PR #83](https://github.com/TapeOutProtocol/TAPs/pull/83)): mengikat satu identitas
-    ERC-8004 ke satu sirkuit TapeOut yang container-nya meng-host layanan agen; paspor
-    berlaku bila satu wallet memiliki kedua token. Konsepnya sejalan dengan "Safe Agent
-    Passport" Xaverus, tapi masih draf dan merujuk registry ERC-8004 di BNB Chain.
+    ([PR #83](https://github.com/TapeOutProtocol/TAPs/pull/83)): binds one ERC-8004 identity
+    to one TapeOut circuit whose container hosts an agent service; the passport is
+    valid if one wallet owns both tokens. The concept aligns with Xaverus's "Safe Agent
+    Passport", but it is still a draft and refers to an ERC-8004 registry on BNB Chain.
 
 ---
 
-## 4. Testnet, pengujian, biaya, dan kebutuhan akun
+## 4. Testnet, testing, costs, and account needs
 
-### Testnet TapeOut: tidak ditemukan
+### TapeOut testnet: not found
 
-- **Tidak ditemukan testnet TapeOut, faucet, atau deployment protokol di jaringan uji
-  mana pun.** Semua dokumentasi dan contoh merujuk mainnet: BNB Chain (56), X Layer (196),
-  Base (8453). Bahkan "fase uji" TapeRelay berjalan di X Layer **mainnet** (mode uji,
-  bukan testnet).
-- X Layer sendiri **punya** testnet (chain 1952, RPC `https://testrpc.xlayer.tech/terigon`,
-  faucet di `web3.okx.com/xlayer/faucet`, explorer testnet) — tapi tidak ada bukti kontrak
-  factory TapeOut ter-deploy di sana. Testnet X Layer tetap berguna untuk menguji kontrak
-  Xaverus sendiri, bukan integrasi TapeOut.
-  Sumber: [dokumen X Layer — Network information](https://web3.okx.com/ua/xlayer/docs/developer/build-on-xlayer/network-information),
+- **No TapeOut testnet, faucet, or protocol deployment on any test network was found.**
+  All documentation and examples refer to mainnet: BNB Chain (56), X Layer (196),
+  Base (8453). Even TapeRelay's "test phase" runs on X Layer **mainnet** (test mode,
+  not a testnet).
+- X Layer itself **has** a testnet (chain 1952, RPC `https://testrpc.xlayer.tech/terigon`,
+  faucet at `web3.okx.com/xlayer/faucet`, testnet explorer) — but there is no evidence
+  the TapeOut factory contract is deployed there. The X Layer testnet remains useful for
+  testing Xaverus's own contracts, not TapeOut integration.
+  Source: [X Layer docs — Network information](https://web3.okx.com/ua/xlayer/docs/developer/build-on-xlayer/network-information),
   [Chainstack — X Layer tooling](https://docs.chainstack.com/docs/xlayer-tooling).
 
-### Cara menguji tanpa mainnet (yang tersedia)
+### How to test without mainnet (what is available)
 
-1. **Simulasi lokal gratis:** Canvas di tapeout.net (simulasi di browser, tanpa biaya);
-   Yosys + simulator netlist lokal untuk menguji semua input sebelum tape-out; evaluator
-   referensi TAP-02 (disebut di draf Policy Circuit Gate) untuk verifikasi off-chain.
-2. **Tes read-only mainnet gratis:** `cast call` ke `eval()` dan `fileInfo()` tidak butuh
-   wallet dan tidak dipungut biaya. TapeKit menyediakan `npm run test:mainnet`
-   (read-only, tanpa kunci).
-3. **Fork lokal mainnet:** Foundry `anvil --fork-url https://rpc.xlayer.tech` memungkinkan
-   pengujian pemanggilan `eval()` antar-kontrak tanpa transaksi sungguhan. (Praktik Foundry
-   umum; bukan petunjuk resmi TapeOut.)
-4. **Mainnet dengan sirkuit sangat kecil:** biaya tape-out sirkuit kecil sangat rendah
-   (lihat bawah) — ini kemungkinan jalur pengujian nyata yang paling murah.
+1. **Free local simulation:** Canvas on tapeout.net (in-browser simulation, free);
+   Yosys + local netlist simulator to test all inputs before tape-out; TAP-02 reference
+   evaluator (mentioned in the Policy Circuit Gate draft) for off-chain verification.
+2. **Free read-only mainnet tests:** `cast call` to `eval()` and `fileInfo()` needs no
+   wallet and costs nothing. TapeKit provides `npm run test:mainnet`
+   (read-only, no keys).
+3. **Local mainnet fork:** Foundry `anvil --fork-url https://rpc.xlayer.tech` allows
+   testing cross-contract `eval()` calls without real transactions. (General Foundry
+   practice; not official TapeOut guidance.)
+4. **Mainnet with a very small circuit:** taping out a small circuit costs very little
+   (see below) — this is probably the cheapest real testing path.
 
-### Biaya (semua dari sumber; harga token berubah-ubah)
+### Costs (all from sources; token prices fluctuate)
 
-| Item | Biaya tercatat | Sumber |
+| Item | Recorded cost | Source |
 | --- | --- | --- |
-| Tape-out sirkuit 3.829 gerbang (DOT32_T, prosesor #245, X Layer, 5 Okt 2026) | Fee protokol 0,0013 OKB; biaya bersih total ~0,0023 OKB (termasuk gas); pembelian transistor 0,38356 OKB (bisa ditarik kembali karena prosesor milik sendiri) | [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/) |
-| Buka container (X Layer) | 0,08 OKB (data 25 Sep 2026) | [TapeOut Complete Beginner's Guide v1.5](https://tapeoutdaily.ai/downloads/tapeout-complete-beginners-guide-v1.5-en.pdf) |
-| Buat prosesor (BNB Chain) | 0,001 BNB (tercantum resmi, data 25 Sep 2026) | Panduan yang sama |
-| Aktivasi nama `.tape` | 0,08 BNB / 30 hari, 1–120 bulan sekali transaksi, tidak refundable (harga BNB Chain; harga X Layer belum terkonfirmasi) | [TapeKit README §8](https://github.com/TapeOutProtocol/TapeKit) |
-| Publikasi file DeWEB | ~200 gas per byte kode chunk + overhead; sebanding dengan ukuran byte | [TapeKit README §3](https://github.com/TapeOutProtocol/TapeKit) |
-| Menjalankan sirkuit (read-only) | Gratis | Whitepaper §5 |
+| Tape-out of a 3,829-gate circuit (DOT32_T, processor #245, X Layer, 5 Oct 2026) | Protocol fee 0.0013 OKB; total net cost ~0.0023 OKB (including gas); transistor purchase 0.38356 OKB (recoverable because the processor is self-owned) | [21 NAND docs — Build a small circuit](https://nand.aihashrate.stream/en/build/) |
+| Open container (X Layer) | 0.08 OKB (25 Sep 2026 data) | [TapeOut Complete Beginner's Guide v1.5](https://tapeoutdaily.ai/downloads/tapeout-complete-beginners-guide-v1.5-en.pdf) |
+| Create processor (BNB Chain) | 0.001 BNB (officially listed, 25 Sep 2026 data) | Same guide |
+| `.tape` name activation | 0.08 BNB / 30 days, 1–120 months per transaction, non-refundable (BNB Chain price; X Layer price unconfirmed) | [TapeKit README §8](https://github.com/TapeOutProtocol/TapeKit) |
+| DeWEB file publication | ~200 gas per byte of chunk code + overhead; proportional to byte size | [TapeKit README §3](https://github.com/TapeOutProtocol/TapeKit) |
+| Running a circuit (read-only) | Free | Whitepaper §5 |
 
-**Kebutuhan akun/kunci:** hanya wallet EVM (OKX Wallet / MetaMask) berisi sedikit OKB
-X Layer untuk gas dan fee. Tidak ada pendaftaran akun, API key, atau KYC untuk memakai
-protokol TapeOut. (TapeCode memakai kredit komputasi berbayar untuk fitur AI-nya; TapeKit
-read-only tidak butuh apa-apa.)
+**Account/key needs:** only an EVM wallet (OKX Wallet / MetaMask) holding a little
+X Layer OKB for gas and fees. No account registration, API key, or KYC is needed to use
+the TapeOut protocol. (TapeCode uses paid compute credits for its AI features; read-only
+TapeKit needs nothing.)
 
 ---
 
-## 5. SDK, CLI, contoh, dan template starter resmi
+## 5. SDK, CLI, examples, and official starter templates
 
-| Tool | Status | Tautan / cara pakai |
+| Tool | Status | Link / how to use |
 | --- | --- | --- |
-| **TapeKit kernel** `@tapekit/kernel` | Repo resmi, MIT. Belum di npm — import dari repo. Tes unit offline + tes mainnet read-only. | [github.com/TapeOutProtocol/TapeKit](https://github.com/TapeOutProtocol/TapeKit) — `npm install && npm test`; `npm run dev:gateway` untuk gateway lokal |
-| **Spesifikasi `tape://` v0.2** (`SPEC.md`) | Normatif (Inggris), CC0. Mencakup format URL, resolusi, verifikasi, dan **antarmuka kontrak di Appendix B** (factory, opener, processor, container, SiteRegistry, DomainBinding). | [SPEC.md](https://github.com/tapeoutprotocol/tapekit/blob/HEAD/SPEC.md) |
-| **TapeKit sw-gateway / extension / viewer** | Implementasi referensi di repo yang sama. | Repo TapeKit |
-| **TapeSend** (`@tapekit/send`, kontrak DeWebHub Foundry) | Di repo TapeKit (`send/`). Kontrak: unit + fuzz + invariant + fork test. Belum diaudit independen. | Repo TapeKit, `send/README.md` |
-| **TapeAPI SDK** `@tapeapi/sdk` (komunitas) | v3.0.0 (6 Nov 2026). Belum di npm — instal dari tarball rilis GitHub atau clone repo. Termasuk `tapeapi-doctor` (diagnostik) dan `tapeapi connect`. | [github.com/BruceLanLan/tapeapi](https://github.com/brucelanlan/tapeapi) |
-| **tapemule** (CLI verifikasi, komunitas) | **Repo belum publik** saat dokumen 21 NAND ditulis — perintahnya didokumentasikan tapi belum bisa dipakai. | [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html) |
-| **Publishing CLI TapeKit** | **Masih roadmap** ("open-source publishing CLI is on the roadmap; until then use the console or your own script"). | [TapeKit README §3](https://github.com/TapeOutProtocol/TapeKit) |
-| **Template starter resmi** | **Tidak ditemukan.** Tidak ada template/starter kit resmi TapeOut (mis. `create-tapeout-app`) di sumber yang diriset. | — |
-| **Contoh sirkuit nyata** | Sirkuit #279 (21 gerbang, BNB), DOT32_T 3.829 gerbang (X Layer, prosesor #245), sirkuit konsensus XBOT 3.2.268 (X Layer), CPU Behemoth 4-bit. | [21 NAND docs](https://nand.aihashrate.stream/en/), [xbotprocessor.com](https://www.xbotprocessor.com/) |
-| **Yosys** (sintesis Verilog → NAND) | Tool open-source umum, bukan milik TapeOut. Disebut sebagai jalur standar membuat netlist. | — |
+| **TapeKit kernel** `@tapekit/kernel` | Official repo, MIT. Not on npm yet — import from the repo. Offline unit tests + read-only mainnet tests. | [github.com/TapeOutProtocol/TapeKit](https://github.com/TapeOutProtocol/TapeKit) — `npm install && npm test`; `npm run dev:gateway` for a local gateway |
+| **`tape://` v0.2 specification** (`SPEC.md`) | Normative (English), CC0. Covers URL format, resolution, verification, and **contract interfaces in Appendix B** (factory, opener, processor, container, SiteRegistry, DomainBinding). | [SPEC.md](https://github.com/tapeoutprotocol/tapekit/blob/HEAD/SPEC.md) |
+| **TapeKit sw-gateway / extension / viewer** | Reference implementations in the same repo. | TapeKit repo |
+| **TapeSend** (`@tapekit/send`, DeWebHub Foundry contracts) | In the TapeKit repo (`send/`). Contracts: unit + fuzz + invariant + fork tests. Not independently audited. | TapeKit repo, `send/README.md` |
+| **TapeAPI SDK** `@tapeapi/sdk` (community) | v3.0.0 (6 Nov 2026). Not on npm yet — install from GitHub release tarball or clone the repo. Includes `tapeapi-doctor` (diagnostics) and `tapeapi connect`. | [github.com/BruceLanLan/tapeapi](https://github.com/brucelanlan/tapeapi) |
+| **tapemule** (verification CLI, community) | **Repo not yet public** when the 21 NAND docs were written — its commands are documented but not yet usable. | [21 NAND docs — Check it yourself](https://nand.aihashrate.stream/en/start/verify.html) |
+| **TapeKit publishing CLI** | **Still on the roadmap** ("open-source publishing CLI is on the roadmap; until then use the console or your own script"). | [TapeKit README §3](https://github.com/TapeOutProtocol/TapeKit) |
+| **Official starter template** | **Not found.** No official TapeOut template/starter kit (e.g. `create-tapeout-app`) in the researched sources. | — |
+| **Real circuit examples** | Circuit #279 (21 gates, BNB), DOT32_T 3,829 gates (X Layer, processor #245), XBOT consensus circuit 3.2.268 (X Layer), Behemoth 4-bit CPU. | [21 NAND docs](https://nand.aihashrate.stream/en/), [xbotprocessor.com](https://www.xbotprocessor.com/) |
+| **Yosys** (Verilog → NAND synthesis) | General open-source tool, not owned by TapeOut. Mentioned as the standard path to create a netlist. | — |
 
-**Catatan penting:** tidak ada SDK resmi untuk *membuat/men-tape-out sirkuit secara
-programatis* yang ditemukan — alur tape-out yang didokumentasikan adalah lewat situs
-tapeout.net (Canvas + wallet) atau lewat pemanggilan kontrak langsung (ABI di SPEC
-Appendix B). Tim harus siap menulis skrip Foundry/cast sendiri untuk pemanggilan kontrak
-bila ingin otomatisasi, dan memvalidasi ABI terhadap kontrak yang sebenarnya.
-
----
-
-## 6. Penilaian realistis untuk "human-proof minting" Xaverus
-
-### Batasan mendasar yang harus diterima
-
-1. **Sirkuit tidak bisa memverifikasi manusia.** Sirkuit TapeOut adalah logika kombinasional
-   (+ LATCH untuk state) yang dihitung dari bit input. Ia tidak bisa memanggil API X.com,
-   tidak bisa memeriksa OAuth, tidak bisa mengontak OKX, tidak punya oracle. Verifikasi
-   "manusia sungguhan" selalu terjadi off-chain (server Xaverus memverifikasi OAuth X dan
-   menerima klaim UID OKX bertanda tangan); yang bisa dilakukan TapeOut hanyalah
-   (a) menegakkan aturan kebijakan secara transparan atas hasil verifikasi itu, dan
-   (b) menjangkarkan bukti hasil verifikasi agar bisa diperiksa siapa saja.
-2. **Klaim UID OKX tetap klaim bertanda tangan, bukan verifikasi OKX** — tidak ada mekanisme
-   TapeOut yang mengubah status ini. Jangan biarkan integrasi TapeOut dipakai untuk
-   mengesankan seolah-olah OKX sudah memverifikasi.
-3. **Ukuran sirkuit terbatas** (~5.700 gerbang per transaksi di BNB; angka X Layer belum
-   diketahui). Verifikasi tanda tangan kriptografi di dalam gerbang NAND tidak realistis
-   dalam anggaran ini.
-
-### Opsi-opsi
-
-#### Opsi A — Penjangkaran bukti verifikasi di container DeWEB (DIREKOMENDASIKAN, inti)
-
-- **Cara:** tape out satu sirkuit (bisa sirkuit kecil apa pun — bahkan yang fungsinya
-  dipakai Opsi B), buka container-nya, lalu tulis file JSON bukti per mint
-  (mis. `proofs/<wallet>.json`: hash handle X, hash UID OKX, tanda tangan dompet atas klaim,
-  stempel waktu, alamat container) ke SiteRegistry X Layer. Frontend/kontrak Xaverus membaca
-  dan memverifikasi hash-nya lewat TapeKit kernel atau `cast call fileInfo`.
-- **Kenapa realistis:** semua primitifnya terdokumentasi resmi (putFile/appendChunk,
-  fileInfo, verifikasi SHA-256). Tidak butuh desain sirkuit yang rumit. Biaya kecil
-  (file JSON kecil = sedikit chunk). Memenuhi syarat lomba lewat "data onchain TapeOut".
-- **Trade-off:** bukti disimpan on-chain secara publik — hanya hash dan tanda tangan yang
-  boleh disimpan, jangan pernah data pribadi mentah (handle X dan UID OKX disimpan sebagai
-  hash). Penulisan bukti butuh transaksi (gas) per mint atau per batch — desain perlu
-  memutuskan siapa yang membayar (server Xaverus vs pengguna). Ini adalah "penjangkaran",
-  bukan "pembuktian": nilai jujurnya adalah transparansi dan auditabilitas, bukan jaminan
-  kemanusiaan.
-
-#### Opsi B — Sirkuit kebijakan kecil untuk cek kelayakan mint (DIREKOMENDASIKAN, pelengkap A)
-
-- **Cara:** desain sirkuit NAND kecil yang inputnya adalah bit-bit hasil verifikasi
-  (mis. bit 0 = X terverifikasi, bit 1 = klaim UID ditandatangani, bit 2–9 = hitungan mint
-  hari ini vs batas) dan outputnya satu bit IZINKAN/TOLAK. Tape out di prosesor X Layer
-  (sendiri atau publik). Alur mint Xaverus memanggil `eval()` read-only dan mencatat
-  Circuit ID + hasil evaluasi; opsional: kontrak mint memanggil `eval()` on-chain setelah
-  ABI terkonfirmasi.
-- **Kenapa realistis:** sirkuit puluhan–ratusan gerbang sangat mungkin dalam 2 minggu
-  (contoh terdokumentasi: adder 8-bit ~70 gerbang; sirkuit 21 gerbang sudah live).
-  Yosys + Verilog adalah alur standar. Biaya tape-out kecil.
-- **Trade-off:** nilai sirkuit ini adalah *keterbukaan aturan* (aturan kelayakan bisa
-  dibaca dan dijalankan siapa saja), bukan keamanan tambahan yang kuat — karena input
-  bit-nya disiapkan off-chain oleh server Xaverus, pihak yang tidak percaya server tetap
-  harus percaya input. Jujur saja dalam submission: sirkuit menegakkan kebijakan secara
-  transparan; verifikasi identitas tetap off-chain. Selain itu, pemanggilan `eval()` dari
-  dalam kontrak mint perlu validasi ABI dulu (belum ada contoh resmi); bila ragu, panggil
-  dari backend dan catat hasilnya on-chain di kontrak Xaverus sendiri.
-
-#### Opsi C — Cermin DeWEB statis (OPSIONAL, pelengkap)
-
-- **Cara:** build ekspor statis halaman penjelasan/pemeriksa paspor, publikasikan ke
-  container sirkuit, aktifkan nama `.tape`, optionally ikat domain.
-- **Kenapa realistis tapi terbatas:** alur publikasi terdokumentasi lengkap. Tapi aplikasi
-  Next.js Xaverus tidak bisa "pindah" ke DeWEB begitu saja (tanpa SSR/API route; semua
-  fetch off-chain membuat lencana "100% on-chain" hilang; file maks 8,4 MB per file).
-  Nilai submission-nya: memenuhi jalur alternatif syarat lomba ("run on X Layer DeWEB")
-  dan memberi juri URL `tape://` yang bisa dibuka.
-- **Trade-off:** usaha sedang (ekspor statis + skrip publikasi + biaya per byte + biaya
-  aktivasi nama) untuk nilai tambah yang kecil dibanding A+B. Lakukan hanya bila waktu
-  tersisa.
-
-#### Opsi D — Verifikasi identitas di dalam sirkuit (TIDAK REALISTIS)
-
-- Memverifikasi OAuth X atau UID OKX (atau memverifikasi tanda tangan ECDSA/EdDSA) murni
-  dalam gerbang NAND: tidak ada akses jaringan/oracle, anggaran gerbang per transaksi
-  hanya ribuan, dan tidak ada satu pun contoh atau spesifikasi resmi yang menunjukkan
-  ini mungkin. **Jangan dijanjikan.**
-- Mengandalkan draf TAP (Policy Circuit Gate / Agent Passports) sebagai standar jadi:
-  keduanya belum di-merge; fungsi `evalFile`/`stepFile` belum terkonfirmasi ter-deploy;
-  TAPI-25 (circuit-verified methods) secara eksplisit berstatus "Not implemented".
-  Boleh dikutip sebagai inspirasi desain, tidak boleh diklaim sebagai integrasi yang
-  dipakai.
-
-### Rekomendasi akhir
-
-**Kerjakan A + B sebagai satu paket** ("Xaverus Human-Proof Minting, anchored on TapeOut"):
-satu sirkuit kebijakan kecil + container yang menyimpan bukti hash per mint. Ini memberi
-submission: satu Circuit ID + alamat kontrak prosesor (wajib untuk proyek sirkuit), data
-onchain yang bisa diverifikasi juri lewat `cast`/TapeKit, dan cerita produk yang jujur:
-verifikasi manusia dilakukan off-chain dengan standar yang jelas, aturannya ditegakkan
-sirkuit terbuka, buktinya dijangkarkan on-chain. Tambahkan C hanya bila waktu tersisa.
+**Important note:** no official SDK for *creating/taping out circuits programmatically*
+was found — the documented tape-out flow is via the tapeout.net site (Canvas + wallet)
+or via direct contract calls (ABI in SPEC Appendix B). The team must be prepared to
+write its own Foundry/cast scripts for contract calls if automation is wanted, and to
+validate the ABI against the actual contracts.
 
 ---
 
-## 7. Yang WAJIB disediakan saat submission (terkait TapeOut)
+## 6. Realistic assessment for Xaverus "human-proof minting"
 
-Dari halaman resmi lomba
+### Fundamental limitations to accept
+
+1. **A circuit cannot verify a human.** A TapeOut circuit is combinational logic
+   (+ LATCH for state) computed from input bits. It cannot call the X.com API,
+   cannot check OAuth, cannot contact OKX, has no oracle. Verification of a
+   "real human" always happens off-chain (the Xaverus server verifies X OAuth and
+   accepts a signed OKX UID claim); all TapeOut can do is (a) enforce policy rules
+   transparently over the results of that verification, and (b) anchor the
+   verification evidence so anyone can inspect it.
+2. **The OKX UID claim remains a signed claim, not OKX verification** — no TapeOut
+   mechanism changes this status. Do not let the TapeOut integration be used to
+   imply that OKX has verified anything.
+3. **Circuit size is limited** (~5,700 gates per transaction on BNB; the X Layer figure
+   is unknown). Verifying cryptographic signatures inside NAND gates is not realistic
+   within this budget.
+
+### Options
+
+#### Option A — Anchor verification evidence in a DeWEB container (RECOMMENDED, core)
+
+- **How:** tape out one circuit (any small circuit will do — even one whose function
+  is used by Option B), open its container, then write a JSON evidence file per mint
+  (e.g. `proofs/<wallet>.json`: hash of the X handle, hash of the OKX UID, wallet
+  signature over the claim, timestamp, container address) to the X Layer SiteRegistry.
+  The Xaverus frontend/contract reads and verifies its hash via the TapeKit kernel
+  or `cast call fileInfo`.
+- **Why realistic:** all primitives are officially documented (putFile/appendChunk,
+  fileInfo, SHA-256 verification). No complex circuit design needed. Small cost
+  (small JSON files = few chunks). Satisfies the competition requirement via "TapeOut
+  onchain data".
+- **Trade-off:** evidence is stored on-chain publicly — only hashes and signatures
+  may be stored, never raw personal data (the X handle and OKX UID are stored as
+  hashes). Writing evidence needs a transaction (gas) per mint or per batch — the
+  design must decide who pays (Xaverus server vs user). This is "anchoring",
+  not "proving": its honest value is transparency and auditability, not a guarantee
+  of humanity.
+
+#### Option B — Small policy circuit for mint eligibility checks (RECOMMENDED, complements A)
+
+- **How:** design a small NAND circuit whose inputs are the verification-result bits
+  (e.g. bit 0 = X verified, bit 1 = UID claim signed, bits 2–9 = today's mint count
+  vs limit) and whose output is a single ALLOW/DENY bit. Tape out on an X Layer
+  processor (own or public). The Xaverus mint flow calls `eval()` read-only and records
+  the Circuit ID + evaluation result; optionally: the mint contract calls `eval()`
+  on-chain after the ABI is confirmed.
+- **Why realistic:** a circuit of tens to hundreds of gates is very doable in 2 weeks
+  (documented examples: 8-bit adder ~70 gates; a 21-gate circuit already live).
+  Yosys + Verilog is the standard flow. Tape-out cost is small.
+- **Trade-off:** this circuit's value is *openness of the rules* (eligibility rules can
+  be read and run by anyone), not strong additional security — because its input bits
+  are prepared off-chain by the Xaverus server, anyone who does not trust the server
+  still has to trust the input. Be honest in the submission: the circuit enforces policy
+  transparently; Human Proof stays off-chain. Also, calling `eval()` from
+  inside the mint contract needs ABI validation first (no official example yet); if in
+  doubt, call from the backend and record the result on-chain in Xaverus's own contract.
+
+#### Option C — Static DeWEB mirror (OPTIONAL, complement)
+
+- **How:** build a static export of the passport explanation/checker page, publish it to
+  the circuit container, activate the `.tape` name, optionally bind a domain.
+- **Why realistic but limited:** the publication flow is fully documented. But the
+  Xaverus Next.js app cannot just "move" to DeWEB (no SSR/API routes; all off-chain
+  fetches remove the "100% on-chain" badge; max 8.4 MB per file).
+  Its submission value: satisfies the alternative competition requirement path ("run on
+  X Layer DeWEB") and gives judges a `tape://` URL they can open.
+- **Trade-off:** medium effort (static export + publication script + per-byte cost +
+  name activation cost) for small added value compared to A+B. Do it only if time remains.
+
+#### Option D — Human Proof verification inside the circuit (NOT REALISTIC)
+
+- Verifying X OAuth or OKX UID (or verifying ECDSA/EdDSA signatures) purely
+  in NAND gates: no network/oracle access, gate budget per transaction only in the
+  thousands, and not a single official example or specification shows this is possible.
+  **Do not promise it.**
+- Relying on TAP drafts (Policy Circuit Gate / Agent Passports) as finished standards:
+  both unmerged; `evalFile`/`stepFile` functions not confirmed deployed;
+  TAPI-25 (circuit-verified methods) explicitly states "Not implemented".
+  They may be cited as design inspiration, but must not be claimed as an integration
+  in use.
+
+### Final recommendation
+
+**Do A + B as one package** ("Xaverus Human-Proof Minting, anchored on TapeOut"):
+one small policy circuit + a container storing per-mint hash evidence. This gives the
+submission: one Circuit ID + processor contract address (required for circuit projects),
+onchain data judges can verify via `cast`/TapeKit, and an honest product story:
+human verification is done off-chain to clear standards, the rules are enforced by an
+open circuit, the evidence is anchored on-chain. Add C only if time remains.
+
+---
+
+## 7. What MUST be provided at submission (TapeOut-related)
+
+From the official competition page
 ([web3.okx.com/xlayer/build-x-series](https://web3.okx.com/xlayer/build-x-series)):
 
-1. **Syarat inti:** proyek membangun di dalam ekosistem TapeOut dan **memakai sirkuit,
-   kontrak, atau data onchain TapeOut di X Layer, ATAU berjalan di X Layer DeWEB.**
-2. **Proyek sirkuit wajib menyerahkan: alamat kontrak prosesor dan Circuit ID.**
-3. **Website, aplikasi, dan tool wajib menyediakan: tautan akses + penjelasan proyek/fitur
-   ekosistem TapeOut mana yang dipakai.**
-4. **Deskripsi proyek wajib menjelaskan:** produk/layanan, target pengguna dan cara
-   menjangkau mereka, model pendapatan yang diusulkan, dan mengapa pengguna mau membayar
-   dan terus memakai. (Proyek sirkuit/tool/mekanisme boleh menjelaskan kasus penggunaan
-   dan aplikasi komersial yang didukung.)
-5. **Proyek yang sudah ada (seperti Xaverus) wajib** menyertakan pengembangan baru yang
-   substansial selama acara dan menjelaskan apa yang ditambahkan — **hanya pekerjaan baru
-   selama acara yang dinilai.**
-6. **FAQ resmi yang meringankan:**
-   - Antarmuka, komputasi, dan fitur lain **boleh berjalan di luar sirkuit** — jelaskan
-     fitur mana yang memakai TapeOut di deskripsi proyek.
-   - **Boleh memakai prosesor, sirkuit, dan tool developer TapeOut yang sudah ada** (tidak
-     wajib membuat prosesor sendiri).
-   - Proyek yang belum menghasilkan pendapatan boleh ikut.
-   - Antarmuka dan komponen lain **tidak wajib di-deploy on-chain**.
-7. **Video demo:** direkomendasikan ≤ 3 menit, mencakup masalah, demo fitur inti, target
-   pengguna dan model bisnis, dan cara proyek memakai TapeOut / tool ekosistem terkait.
-8. **Tenggat:** 7 Desember 2026 pukul 23.59 UTC (provisional; halaman resmi yang
-   memutuskan tanggal final). Kirim lewat formulir submission di halaman resmi.
-9. **Kriteria penilaian:** nilai pengguna & potensi komersial; inovasi; integrasi ekosistem
-   (penggunaan DeWEB, FabX, TapeCode, TapeKit, TapeSend yang efektif — "penggunaan proyek
-   atau tool tertentu tidak diwajibkan"); kesiapan produk & UX; video demo.
-10. **Lain-lain:** hadiah dibayar bertahap berdasarkan milestone yang disepakati setelah
-    acara; pemenang wajib menyediakan wallet self-custodial; peserta mempertahankan IP;
-    tim yang lolos seleksi menghadiri Demo Day offline.
+1. **Core requirement:** the project builds within the TapeOut ecosystem and **uses
+   TapeOut circuits, contracts, or onchain data on X Layer, OR runs on X Layer DeWEB.**
+2. **Circuit projects must submit: processor contract address and Circuit ID.**
+3. **Websites, apps, and tools must provide: access link + explanation of which
+   TapeOut ecosystem project/feature is used.**
+4. **The project description must explain:** product/service, target users and how to
+   reach them, the proposed revenue model, and why users would pay and keep using it.
+   (Circuit/tool/mechanism projects may explain the use cases and commercial
+   applications they support.)
+5. **Existing projects (like Xaverus) must** include substantial new development
+   during the event and explain what was added — **only new work during the event
+   is judged.**
+6. **Official FAQ that helps:**
+   - Interfaces, computation, and other features **may run outside the circuit** —
+     explain which features use TapeOut in the project description.
+   - **Existing TapeOut processors, circuits, and developer tools may be used** (no
+     obligation to create your own processor).
+   - Projects not yet generating revenue may enter.
+   - Interfaces and other components **are not required to be deployed on-chain**.
+7. **Demo video:** recommended ≤ 3 minutes, covering the problem, core feature demo,
+   target users and business model, and how the project uses TapeOut / related ecosystem
+   tools.
+8. **Deadline:** 7 December 2026 at 23:59 UTC (provisional; the official page decides
+   the final date). Submit via the submission form on the official page.
+9. **Judging criteria:** user value & commercial potential; innovation; ecosystem
+   integration (effective use of DeWEB, FabX, TapeCode, TapeKit, TapeSend — "use of any
+   particular project or tool is not required"); product readiness & UX; demo video.
+10. **Other:** prizes paid in stages based on milestones agreed after the event;
+    winners must provide a self-custodial wallet; participants retain IP;
+    teams passing selection attend an offline Demo Day.
 
-**Checklist artefak TapeOut untuk submission Xaverus (dari riset ini):**
+**TapeOut artifact checklist for the Xaverus submission (from this research):**
 
-- [ ] Alamat kontrak prosesor (X Layer) tempat sirkuit kebijakan di-tape-out
-- [ ] Circuit ID sirkuit kebijakan (+ nama `.tape`, mis. `<id>.2.<prosesor>.tape`)
-- [ ] Alamat container sirkuit
-- [ ] Transaksi / bukti penulisan file bukti ke SiteRegistry (atau tautan explorer)
-- [ ] Tautan akses aplikasi + penjelasan fitur TapeOut yang dipakai (Opsi A+B)
-- [ ] Deskripsi "apa yang baru selama acara" (human-proof minting + integrasi TapeOut)
-- [ ] Video demo ≤ 3 menit yang menunjukkan pemanggilan `eval()` / verifikasi bukti
-
----
-
-## 8. Ketidakpastian dan yang belum terverifikasi
-
-Hal-hal di bawah ini **tidak berhasil dikonfirmasi** dari sumber yang dibaca; jangan
-jadikan asumsi dalam spec tanpa verifikasi lanjutan (cek on-chain / tanya di kanal
-Telegram dukungan lomba):
-
-1. **Batas gas per transaksi tape-out di X Layer** (angka ~5.700 gerbang hanya diketahui
-   untuk BNB Chain). Mempengaruhi ukuran maksimum sirkuit kebijakan.
-2. **ABI kanonis `eval()` untuk pemanggilan antar-kontrak** di X Layer. Pola
-   `eval(uint256,bytes)(bytes)` terdokumentasi lewat contoh `cast` (read-only, off-chain);
-   pemakaian dari dalam kontrak Solidity belum ada contoh resminya.
-3. **Harga aktivasi nama `.tape` di X Layer** (yang tercantum di TapeKit README hanya harga
-   BNB: 0,08 BNB/30 hari) dan harga buka container terkini di X Layer (angka 0,08 OKB
-   berasal dari panduan September 2026).
-4. **URL situs / dokumentasi resmi TapeCode.** Tidak ditemukan lewat pencarian; hanya
-   deskripsi di laporan mingguan dan post X.
-5. **Apakah factory TapeOut ter-deploy di X Layer testnet (1952).** Tidak ditemukan bukti
-   apa pun — asumsikan tidak ada sampai terbukti sebaliknya.
-6. **Alamat kontrak di §1** disalin dari dokumen (TapeKit README, 21 NAND docs) —
-   keberadaannya sudah diverifikasi 19 Nov 2026 lewat `cast code` (semua mengembalikan
-   bytecode, lihat catatan di §1), tapi perilaku/ABI masing-masing belum diverifikasi.
-   Wajib validasi sebelum dipakai.
-7. **Status draf TAP** (Policy Circuit Gate, Agent Passports, #67 netlist-bound NFT)
-   per 24 Oktober 2026 masih draf/PR belum di-merge; status per November 2026 belum dicek
-   ulang satu per satu.
-8. **TapeRelay** masih fase uji (~2 minggu sejak 18 November 2026); detailnya bisa berubah
-   cepat dan tidak relevan untuk jalur utama rekomendasi.
-9. **Biaya-biaya di §4** berasal dari contoh September–Oktober 2026 dan harga token yang
-   berubah; lakukan tape-out percobaan kecil dulu untuk mengukur biaya sebenarnya.
-10. **Ekosistem berusia ~3 bulan** (diluncurkan Agustus 2026): dokumentasi, tool, dan
-    kontrak berubah cepat; periksa ulang halaman lomba dan repo resmi menjelang submission.
+- [ ] Processor contract address (X Layer) where the policy circuit is taped out
+- [ ] Policy circuit Circuit ID (+ `.tape` name, e.g. `<id>.2.<processor>.tape`)
+- [ ] Circuit container address
+- [ ] Transaction / proof of writing evidence files to SiteRegistry (or explorer link)
+- [ ] App access link + explanation of TapeOut features used (Options A+B)
+- [ ] Description of "what is new during the event" (human-proof minting + TapeOut integration)
+- [ ] Demo video ≤ 3 minutes showing the `eval()` call / evidence verification
 
 ---
 
-## Daftar sumber
+## 8. Uncertainties and what is unverified
 
-**Primer (resmi TapeOut / X Layer / OKX):**
+The items below **could not be confirmed** from the sources read; do not treat them as
+assumptions in a spec without further verification (on-chain checks / asking in the
+competition support Telegram channel):
 
-- Situs resmi TapeOut — https://tapeout.net/
-- Whitepaper TapeOut (manifesto, Mandarin) — https://tapeout.net/TapeOut-Protocol.pdf
-- GitHub TapeOutProtocol (org) — https://github.com/TapeOutProtocol
+1. **Per-transaction tape-out gas limit on X Layer** (the ~5,700-gate figure is only known
+   for BNB Chain). Affects the maximum size of the policy circuit.
+2. **Canonical `eval()` ABI for cross-contract calls** on X Layer. The
+   `eval(uint256,bytes)(bytes)` pattern is documented via `cast` examples (read-only,
+   off-chain); use from inside a Solidity contract has no official example yet.
+3. **`.tape` name activation price on X Layer** (the TapeKit README lists only the BNB
+   price: 0.08 BNB/30 days) and the current container-opening price on X Layer (the
+   0.08 OKB figure comes from a September 2026 guide).
+4. **TapeCode official site URL / documentation.** Not found via search; only
+   descriptions in weekly reports and X posts.
+5. **Whether the TapeOut factory is deployed on the X Layer testnet (1952).** No evidence
+   found at all — assume not until proven otherwise.
+6. **Contract addresses in §1** were copied from documents (TapeKit README, 21 NAND docs) —
+   their existence was verified 19 Nov 2026 via `cast code` (all returned bytecode, see
+   the note in §1), but each one's behaviour/ABI is unverified.
+   Validation is mandatory before use.
+7. **TAP draft status** (Policy Circuit Gate, Agent Passports, #67 netlist-bound NFT)
+   as of 24 October 2026 still draft/unmerged PRs; status as of November 2026 not
+   re-checked one by one.
+8. **TapeRelay** still in test phase (~2 weeks since 18 November 2026); details may change
+   quickly and are not relevant to the main recommendation path.
+9. **Costs in §4** come from September–October 2026 examples and changing token prices;
+   run a small trial tape-out first to measure actual costs.
+10. **The ecosystem is ~3 months old** (launched August 2026): documentation, tools, and
+    contracts change fast; re-check the competition page and official repos near submission.
+
+---
+
+## Source list
+
+**Primary (official TapeOut / X Layer / OKX):**
+
+- Official TapeOut site — https://tapeout.net/
+- TapeOut whitepaper (manifesto, Mandarin) — https://tapeout.net/TapeOut-Protocol.pdf
+- TapeOutProtocol GitHub (org) — https://github.com/TapeOutProtocol
 - TapeKit (repo, README, SPEC.md) — https://github.com/TapeOutProtocol/TapeKit
-- TAPs (repo usulan standar) — https://github.com/TapeOutProtocol/TAPs
-- Halaman lomba X Layer TapeOut Accelerate — https://web3.okx.com/xlayer/build-x-series
-- Dokumen X Layer: RPC endpoints — https://web3.okx.com/xlayer/docs/developer/rpc-endpoints/rpc-endpoints
-- Dokumen X Layer: Network information — https://web3.okx.com/ua/xlayer/docs/developer/build-on-xlayer/network-information
+- TAPs (standards proposal repo) — https://github.com/TapeOutProtocol/TAPs
+- X Layer TapeOut Accelerate competition page — https://web3.okx.com/xlayer/build-x-series
+- X Layer docs: RPC endpoints — https://web3.okx.com/xlayer/docs/developer/rpc-endpoints/rpc-endpoints
+- X Layer docs: Network information — https://web3.okx.com/ua/xlayer/docs/developer/build-on-xlayer/network-information
 - FabX — https://fabx.tech/
 
-**Sekunder / komunitas (berguna, tapi bukan sumber resmi protokol):**
+**Secondary / community (useful, but not official protocol sources):**
 
-- 21 NAND docs (panduan sirkuit, alamat kontrak, perintah verifikasi) — https://nand.aihashrate.stream/en/
-- TapeOut Complete Beginner's Guide v1.5 (terjemahan Inggris, data 25 Sep 2026) — https://tapeoutdaily.ai/downloads/tapeout-complete-beginners-guide-v1.5-en.pdf
-- TapeOut Ecosystem Weekly Report, 12–18 Okt 2026 (terjemahan) — https://teletype.in/@wessd6/tapeoutweekrep?utm_source=teletype&utm_medium=feed_atom&utm_campaign=wessd6
-- TapeAPI (repo komunitas BruceLanLan; docs, TAPI-25, panduan) — https://github.com/BruceLanLan/tapeapi
-- TAP-draft Policy Circuit Gate (PR #84) — https://github.com/TapeOutProtocol/TAPs/pull/84
-- TAP-draft Agent Passports for Container Services (PR #83) — https://github.com/TapeOutProtocol/TAPs/pull/83
+- 21 NAND docs (circuit guide, contract addresses, verification commands) — https://nand.aihashrate.stream/en/
+- TapeOut Complete Beginner's Guide v1.5 (English translation, 25 Sep 2026 data) — https://tapeoutdaily.ai/downloads/tapeout-complete-beginners-guide-v1.5-en.pdf
+- TapeOut Ecosystem Weekly Report, 12–18 Oct 2026 (translation) — https://teletype.in/@wessd6/tapeoutweekrep?utm_source=teletype&utm_medium=feed_atom&utm_campaign=wessd6
+- TapeAPI (BruceLanLan community repo; docs, TAPI-25, guides) — https://github.com/BruceLanLan/tapeapi
+- TAP draft Policy Circuit Gate (PR #84) — https://github.com/TapeOutProtocol/TAPs/pull/84
+- TAP draft Agent Passports for Container Services (PR #83) — https://github.com/TapeOutProtocol/TAPs/pull/83
 - ODaily: An In-Depth Overview of the TapeOut Ecosystem — https://www.odaily.news/en/post/5213070
 - KuCoin Insight: TapeRelay Launches on X Layer — https://www.kucoin.com/news/insight/X/6afd698a9278e40007d87d41
-- XBOT Processor (contoh sirkuit X Layer 3.2.268) — https://www.xbotprocessor.com/
-- Bitrue: TapeOut X (TAPEOUTX) — klarifikasi token tak terkait — https://www.bitrue.com/blog/tapeout-x-tapeoutx-price-contract-address-how-to-buy
-- Chainstack: X Layer tooling (faucet testnet, RPC) — https://docs.chainstack.com/docs/xlayer-tooling
+- XBOT Processor (X Layer circuit example 3.2.268) — https://www.xbotprocessor.com/
+- Bitrue: TapeOut X (TAPEOUTX) — unrelated-token clarification — https://www.bitrue.com/blog/tapeout-x-tapeoutx-price-contract-address-how-to-buy
+- Chainstack: X Layer tooling (testnet faucet, RPC) — https://docs.chainstack.com/docs/xlayer-tooling

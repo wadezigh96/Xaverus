@@ -62,3 +62,7 @@ one button connects, moves the wallet to X Layer, and signs and sends
 through the extension. Distinct from connecting OKX Wallet through the
 Privy login list.
 _Avoid_: OKX Wallet (alone, when the Privy path is meant)
+
+**Cloud Memory**:
+The Vercel KV shared store (Upstash Redis) that holds X Bindings, Human Proofs, and in-flight X OAuth state, so they survive redeploys and are shared by every serverless instance. Used only when KV is configured; otherwise the server falls back to memory.
+_Avoid_: Cache — KV is the store itself, not a cache over memory

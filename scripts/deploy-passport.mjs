@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const CHAIN_ID = 196;
 const RPC = process.env.XAVERUS_RPC_URL || process.env.RPC_URL || "https://rpc.xlayer.tech";
-const NATIVE_USDC = "0xB6CEceAB302E2E4948951eE7843FC24e92933061";
+const NATIVE_USDC = "0xB6CEceAB302E2E4948951eE7843FC24E92933061";
 const PER_TX = 5_000_000n; // 5 USDC (6 decimals)
 const DAILY = 25_000_000n; // 25 USDC
 

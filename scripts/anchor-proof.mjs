@@ -44,7 +44,7 @@ if (!storePath) {
 }
 
 const store = createFileProofStore(storePath);
-const proof = store.getProof(wallet);
+const proof = await store.getProof(wallet);
 if (!proof) {
   console.error(`No Human Proof for wallet ${wallet} in ${storePath}.`);
   process.exit(1);

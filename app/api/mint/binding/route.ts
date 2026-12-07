@@ -16,7 +16,7 @@ export async function GET(request:Request){
     if(!isAddress(wallet))
       return NextResponse.json({ok:false,error:"A valid EVM wallet address is required."},{status:400});
 
-    const binding=getHumanProofStore().getBinding(wallet);
+    const binding=await getHumanProofStore().getBinding(wallet);
     if(!binding) return NextResponse.json({ok:true,bound:false});
 
     return NextResponse.json({

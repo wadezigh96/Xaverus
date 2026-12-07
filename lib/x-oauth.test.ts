@@ -121,36 +121,36 @@ test("missing X OAuth env vars produce a clear error naming what is missing", ()
   );
 });
 
-test("state is single-use: consuming it twice returns nothing the second time", () => {
+test("state is single-use: consuming it twice returns nothing the second time", async () => {
   const store = createOAuthStateStore();
-  store.save("state-1", {wallet: WALLET, codeVerifier: "verifier-1", createdAt: Date.now()});
-  const first = store.consume("state-1");
+  await store.save("state-1", {wallet: WALLET, codeVerifier: "verifier-1", createdAt: Date.now()});
+  const first = await store.consume("state-1");
   assert.equal(first?.wallet, WALLET);
   assert.equal(first?.codeVerifier, "verifier-1");
-  assert.equal(store.consume("state-1"), undefined);
+  assert.equal(await store.consume("state-1"), undefined);
 });
 
-test("unknown state is rejected", () => {
+test("unknown state is rejected", async () => {
   const store = createOAuthStateStore();
-  assert.equal(store.consume("never-saved"), undefined);
+  assert.equal(await store.consume("never-saved"), undefined);
 });
 
-test("state older than 10 minutes is expired and rejected", () => {
+test("state older than 10 minutes is expired and rejected", async () => {
   let now = 1_000_000;
   const store = createOAuthStateStore(() => now);
-  store.save("state-1", {wallet: WALLET, codeVerifier: "verifier-1", createdAt: now});
+  await store.save("state-1", {wallet: WALLET, codeVerifier: "verifier-1", createdAt: now});
   now += 10 * 60 * 1000 + 1;
-  assert.equal(store.consume("state-1"), undefined);
+  assert.equal(await store.consume("state-1"), undefined);
 });
 
-test("beginning the flow validates the wallet and returns a usable authorize URL", () => {
+test("beginning the flow validates the wallet and returns a usable authorize URL", async () => {
   const store = createOAuthStateStore();
-  assert.throws(() => beginXOAuth({wallet: "not-an-address", config: CONFIG, store}), /address/i);
-  const {authorizeUrl, state} = beginXOAuth({wallet: WALLET, config: CONFIG, store});
+  await assert.rejects(beginXOAuth({wallet: "not-an-address", config: CONFIG, store}), /address/i);
+  const {authorizeUrl, state} = await beginXOAuth({wallet: WALLET, config: CONFIG, store});
   const url = new URL(authorizeUrl);
   assert.equal(url.searchParams.get("state"), state);
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-  const entry = store.consume(state);
+  const entry = await store.consume(state);
   assert.equal(entry?.wallet, getAddress(WALLET));
   assert.match(entry?.codeVerifier ?? "", /^[A-Za-z0-9_-]{43,128}$/);
   assert.equal(computeCodeChallenge(entry?.codeVerifier ?? ""), url.searchParams.get("code_challenge"));
@@ -225,7 +225,7 @@ test("completing the flow records an X Binding tied to the wallet that started i
   const account = privateKeyToAccount(generatePrivateKey());
   const store = createOAuthStateStore();
   const proofStore = createMemoryProofStore();
-  const {state} = beginXOAuth({wallet: account.address, config: CONFIG, store});
+  const {state} = await beginXOAuth({wallet: account.address, config: CONFIG, store});
   const {fetchImpl} = stubX();
   const binding = await completeXOAuth({
     code: "auth-code-1",
@@ -261,20 +261,20 @@ test("completing the flow records an X Binding tied to the wallet that started i
 test("state mismatch on return is rejected and creates no binding", async () => {
   const store = createOAuthStateStore();
   const proofStore = createMemoryProofStore();
-  beginXOAuth({wallet: WALLET, config: CONFIG, store});
+  await beginXOAuth({wallet: WALLET, config: CONFIG, store});
   const {fetchImpl} = stubX();
   await assert.rejects(
     completeXOAuth({code: "auth-code-1", state: "not-the-state", config: CONFIG, store, proofStore, fetchImpl}),
     /state/i
   );
   // No binding was created: the wallet can still be bound fresh.
-  proofStore.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle(X_USERNAME)});
+  await proofStore.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle(X_USERNAME)});
 });
 
 test("completing the same state twice is rejected the second time", async () => {
   const store = createOAuthStateStore();
   const proofStore = createMemoryProofStore();
-  const {state} = beginXOAuth({wallet: WALLET, config: CONFIG, store});
+  const {state} = await beginXOAuth({wallet: WALLET, config: CONFIG, store});
   const {fetchImpl} = stubX();
   await completeXOAuth({code: "auth-code-1", state, config: CONFIG, store, proofStore, fetchImpl});
   await assert.rejects(
@@ -287,7 +287,7 @@ test("expired state is rejected", async () => {
   let now = 1_000_000;
   const store = createOAuthStateStore(() => now);
   const proofStore = createMemoryProofStore();
-  const {state} = beginXOAuth({wallet: WALLET, config: CONFIG, store, now: () => now});
+  const {state} = await beginXOAuth({wallet: WALLET, config: CONFIG, store, now: () => now});
   now += 10 * 60 * 1000 + 1;
   const {fetchImpl} = stubX();
   await assert.rejects(
@@ -299,11 +299,11 @@ test("expired state is rejected", async () => {
 test("a failed token exchange creates no half binding", async () => {
   const store = createOAuthStateStore();
   const proofStore = createMemoryProofStore();
-  const {state} = beginXOAuth({wallet: WALLET, config: CONFIG, store});
+  const {state} = await beginXOAuth({wallet: WALLET, config: CONFIG, store});
   const {fetchImpl} = stubX({tokenStatus: 400, tokenBody: {error: "invalid_grant"}});
   await assert.rejects(
     completeXOAuth({code: "bad-code", state, config: CONFIG, store, proofStore, fetchImpl}),
     /token exchange failed/i
   );
-  proofStore.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle(X_USERNAME)});
+  await proofStore.recordBinding({wallet: WALLET, xUserId: X_USER_ID, xHandleHash: hashHandle(X_USERNAME)});
 });
